@@ -26,6 +26,7 @@ public class Effects {
 
     public static void play(Effect type, ClientWorld world, Vec3d pos, float yaw, UUID victim) {
         if (type == Effect.NONE) return;
+        if (ACTIVE.size() >= 25) ACTIVE.remove(0);
         ACTIVE.add(new Active(type, pos, yaw, System.currentTimeMillis(), Skins.get(victim)));
         SoundEvent sound = switch (type) {
             case TREX, DRAGON -> SoundEvents.ENTITY_ENDER_DRAGON_GROWL;
@@ -43,21 +44,26 @@ public class Effects {
         for (Active a : ACTIVE) {
             cur = a;
             double t = (now - a.start) / 1000.0;
-            alpha = (int) (255 * Math.max(0.02, Math.min(1, life(a.type) - t)));
+            time = t;
+            remaining = life(a.type) - t;
+            alpha = (int) (255 * Math.max(0.02, Math.min(1, remaining)));
             draw(a.type, t);
         }
     }
 
     private static int alpha = 255;
 
+    private static double time, remaining;
+
     private static double life(Effect type) {
-        return switch (type) {
-            case GOLD, DIAMOND, ICE, GRAVE, EMERALD, RUBY, OBSIDIAN, STONE, RAINBOW, CAGE -> 30;
-            default -> 8;
-        };
+        int s = Times.get(type);
+        return s == 0 ? Double.MAX_VALUE : s;
     }
 
-    private static double clamp(double v) { return Math.max(0, Math.min(1, v)); }
+    private static double clamp(double v) { // weich anfahren und abbremsen
+        v = Math.max(0, Math.min(1, v));
+        return v * v * (3 - 2 * v);
+    }
     private static double rnd(int i) { double v = Math.sin(i * 12.9898 + 1.3) * 43758.5453; return v - Math.floor(v); }
 
     private static Vec3d at(double x, double y, double z) {
@@ -103,7 +109,7 @@ public class Effects {
             }
     }
 
-    private static double px, py, baseY, pour;
+    private static double px, py, baseY, pour = 1;
     private static int tint;
 
     private static void human(double x, double y, double z, double s, double sy, int color) {
@@ -153,45 +159,94 @@ public class Effects {
         int argb = cur.skin[v * 64 + u];
         if ((argb >>> 24) < 128) return;
         int rgb = argb & 0xFFFFFF;
-        if (tint >= 0 && (ay - baseY) >= 32 * py * (1 - pour)) {
+        double edge = pour * 35 * py - rnd(u * 31 + v * 7) * 3 * py, h = ay - baseY;
+        if (tint >= 0 && h <= edge) {
             double lum = (((rgb >> 16) & 255) * 0.3 + ((rgb >> 8) & 255) * 0.6 + (rgb & 255) * 0.1) / 255.0;
             int m = 0;
             for (int sh = 16; sh >= 0; sh -= 8)
                 m |= (int) (Math.min(255, ((tint >> sh) & 255) * (0.35 + lum)) * 0.85
                         + ((rgb >> sh) & 255) * 0.15) << sh;
-            rgb = m;
+            rgb = switch (cur.type) {
+                case LAVA -> rnd(u * 3 + v * 5 + (int) (time * 3)) > 0.82 ? 0xFFC020 : m;
+                case CANDY -> ((u + v) / 2) % 2 == 0 ? mix(m, 0xFFFFFF, 0.75) : m;
+                case GALAXY -> rnd(u * 13 + v * 29) > 0.92 ? 0xFFFFFF : mix(m, 0x8030C0, rnd(u / 3 + v / 3 * 9) * 0.6);
+                case WOOD -> v % 3 == 0 ? mix(m, 0x3A200C, 0.45) : m;
+                case NEON -> mix(m, 0xFFFFFF, 0.3 + 0.3 * Math.sin(time * 4 + v));
+                default -> m;
+            };
+            if (Math.abs((u + v) * 0.012 + h * 0.3 - (time * 0.7) % 3) < 0.06) rgb = mix(rgb, 0xFFFFFF, 0.6);
+            if (pour < 1 && h > edge - 1.5 * py) rgb = mix(rgb, 0xFFFFFF, 0.55); // leuchtende Kante
         }
         quad(at(ax, ay, az), at(bx, by, bz), at(cx, cy, cz), at(dx, dy, dz), shade(rgb, Math.min(1, light)));
     }
 
-    /** Statue: Farbe wird über den Spieler gegossen, der Skin bleibt erkennbar. */
+    private static int mix(int a, int b, double f) {
+        int m = 0;
+        for (int sh = 16; sh >= 0; sh -= 8)
+            m |= (int) (((a >> sh) & 255) * (1 - f) + ((b >> sh) & 255) * f) << sh;
+        return m;
+    }
+
+    /** Midas-Verwandlung: der Spieler wird von unten nach oben zum Material. */
     private static void statue(double t, int color) {
-        pour = clamp((t - 0.5) / 3);
-        double sink = 0;
-        box(0, -sink, 0, 1.2, 0.2, 1.2, 0x6B6B6B);
-        human(0, 0.2 - sink, 0, 1, 1, color);
+        pour = clamp((t - 0.3) / 4);
+        human(0, 0, 0, 1, 1, color);
+        double front = pour * 1.9;
         pour = 1;
-        double top = 0.2 - sink + 1.9;
-        if (t < 4) { // Kübel und flüssiger Strahl
-            box(0.2, top + 0.9, 0, 0.7, 0.5, 0.7, 0x55555C);
-            box(0, top, 0, 0.14, 0.9, 0.14, color);
+        for (int i = 0; i < 20; i++) {
+            double blink = Math.max(0, Math.sin(t * 5 + i * 2)) * 0.07, a = i * 2.4 + t;
+            double y = t < 4.3 ? front + rnd(i) * 0.3 - 0.15 : rnd(i + 5) * 2;
+            box(Math.cos(a) * 0.55, y, Math.sin(a) * 0.4, blink, blink, blink, mix(color, 0xFFFFFF, 0.7));
         }
-        for (int i = 0; i < 14; i++) {
-            double fall = (t * 0.8 + rnd(i)) % 1;
-            if (t < 6) box(rnd(i + 2) * 0.8 - 0.4, top * (1 - fall), 0.16, 0.05, 0.14, 0.05, color);
-            double blink = Math.max(0, Math.sin(t * 6 + i * 2)) * 0.1;
-            box(rnd(i) * 1.4 - 0.7, rnd(i + 5) * 2.2, rnd(i + 9) * 1.4 - 0.7, blink, blink, blink, 0xFFFFFF);
+    }
+
+    /** Symbole und Stürme. */
+    private static void extra(Effect e, double t) {
+        if (e.rows != null) {
+            String[] rows = e.rows.split(",");
+            human(0, 0, 0, 1, 1, t > 1 ? e.color : -1);
+            double grow = clamp(t), turn = Math.cos(t * 2.5);
+            for (int n = 0; n < 5; n++) {
+                double s = (n == 0 ? 0.2 : 0.05) * grow, a = n * 1.571 + t * 2;
+                double ox = n == 0 ? 0 : Math.cos(a) * 1.3, oz = n == 0 ? 0 : Math.sin(a) * 1.3;
+                double oy = n == 0 ? 2.2 + grow * 0.5 + Math.sin(t * 2) * 0.1 : 0.9 + Math.sin(a * 2) * 0.3;
+                for (int r = 0; r < 7; r++) {
+                    int bits = Integer.parseInt(rows[r], 16);
+                    for (int c = 0; c < 7; c++)
+                        if ((bits & (64 >> c)) != 0)
+                            box(ox + (c - 3) * s * turn, oy + (6 - r) * s, oz + (c - 3) * s * Math.sin(t * 2.5),
+                                    s, s, s, r < 2 ? mix(e.color, 0xFFFFFF, 0.35) : r > 4 ? mix(e.color, 0, 0.25) : e.color);
+                }
+            }
+            burst(3, t - 1, 30, 1.5, 0.08, e.color, 0xFFFFFF);
+        } else if (e.motion >= 0) {
+            human(0, 0, 0, 1, 1, -1);
+            double grow = clamp(t / 1.5);
+            for (int i = 0; i < 90; i++) {
+                double a = rnd(i) * 6.283, r = 0.4 + rnd(i + 1) * 1.6, p = (t * 0.35 + rnd(i + 2)) % 1;
+                double x = Math.cos(a) * r, z = Math.sin(a) * r, y;
+                if (e.motion == 0) y = 4 * (1 - p);
+                else if (e.motion == 1) y = 4 * p;
+                else if (e.motion == 2) { y = p * 3; x = Math.cos(a + t * 4) * r; z = Math.sin(a + t * 4) * r; }
+                else if (e.motion == 3) {
+                    double w = a + t * (2 + rnd(i + 3) * 2), tilt = (i % 3) * 1.047;
+                    x = Math.cos(w) * 1.2; z = Math.sin(w) * 1.2 * Math.cos(tilt); y = 1.1 + Math.sin(w) * 1.2 * Math.sin(tilt);
+                } else { x *= 2 * (1 - p); z *= 2 * (1 - p); y = 1.1 + (rnd(i + 3) - 0.5) * 3 * (1 - p); }
+                double s = (0.06 + rnd(i + 4) * 0.1) * grow;
+                box(x, y, z, s, s, s, i % 2 == 0 ? e.color : e.color2);
+                if (e.motion == 0 || e.motion == 1) box(x, y + (e.motion == 0 ? s : -s), z, s * 0.5, s, s * 0.5, mix(e.color, 0xFFFFFF, 0.5));
+            }
         }
     }
 
     private static void burst(double y, double t, int n, double speed, double size, int... colors) {
-        if (t < 0 || t > 5.5) return;
+        if (t < 0) return;
         var me = net.minecraft.client.MinecraftClient.getInstance().player;
         for (int i = 0; i < n; i++) {
             double ang = rnd(i) * 6.283, v = speed * (0.3 + rnd(i + 99)), up = rnd(i + 7) * 2 * speed;
             double land = (up + Math.sqrt(up * up + 16 * Math.max(0, y))) / 8, tc = Math.min(t, land);
             double x = Math.cos(ang) * v * tc, z = Math.sin(ang) * v * tc;
-            double h = Math.max(0, y + up * tc - 4 * tc * tc), s = size * clamp(5.5 - t);
+            double h = Math.max(0, y + up * tc - 4 * tc * tc), s = size * clamp(remaining);
             if (t > land && me != null) {
                 Vec3d w = at(x, 0, z);
                 double dx = w.x - me.getX(), dz = w.z - me.getZ(), dist = Math.sqrt(dx * dx + dz * dz);
@@ -638,7 +693,10 @@ public class Effects {
                     }
                 }
             }
-            default -> {}
+            default -> {
+                if (type.isStatue()) statue(t, type.color);
+                else extra(type, t);
+            }
         }
     }
 
