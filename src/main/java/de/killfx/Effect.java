@@ -1,12 +1,11 @@
 package de.killfx;
 
 public enum Effect {
-    GOLD("Goldstatue"), ICE("Eis schmilzt"), DIAMOND("Diamantstatue"), EMERALD("Smaragdstatue"),
-    NETHERITE("Netheritstatue"), LIGHTNING("Blitz"), EXPLOSION("Explosion"), FIRE("Feuersäule"),
-    BLUEFIRE("Blaues Feuer"), SOUL("Seele"), HEARTS("Herzen"), BLOOD("Rote Splitter"),
-    TOTEM("Totem"), PORTAL("Schwarzes Loch"), SONIC("Warden-Knall"), TORNADO("Tornado"),
-    CHERRY("Kirschblüten"), MUSIC("Musik"), HELIX("Doppelhelix"), METEOR("Meteor"),
-    RING("Schockwelle"), ANGEL("Engelsflügel"), RAIN("Regenwolke"), NONE("Aus");
+    TREX("T-Rex frisst"), SHARK("Hai-Angriff"), DRAGON("Drache"), KRAKEN("Krake"), UFO("UFO-Entführung"),
+    GOLD("Goldstatue"), ICE("Eis schmilzt"), DIAMOND("Diamantstatue"), HAMMER("Riesenhammer"),
+    ANVIL("Amboss"), ROCKET("Raketenstart"), METEOR("Meteor"), LIGHTNING("Blitz"), HOLE("Schwarzes Loch"),
+    TORNADO("Tornado"), FIRE("Feuersäule"), GRAVE("Grab und Geist"), HEARTS("Herzen"),
+    CONFETTI("Konfetti"), SHATTER("Zerspringen"), NONE("Aus");
 
     public final String label;
     Effect(String label) { this.label = label; }
