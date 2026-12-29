@@ -1,13 +1,20 @@
 package de.killfx;
 
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
-import net.minecraft.client.render.DrawStyle;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.render.OverlayTexture;
+import net.minecraft.client.render.RenderLayers;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.WorldRenderer;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.Identifier;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.debug.gizmo.GizmoDrawing;
 
 import java.util.*;
 
@@ -19,30 +26,50 @@ public class Effects {
     private static final int SKIN = 0xE0A87E, SHIRT = 0x2FA8A8, PANTS = 0x3B3F99;
 
     public static void init() {
-        WorldRenderEvents.BEFORE_DEBUG_RENDER.register(context -> render());
+        WorldRenderEvents.AFTER_ENTITIES.register(Effects::render);
     }
 
-    public static void clear() { ACTIVE.clear(); }
+    public static void clear() { ACTIVE.clear(); DOLLS.clear(); }
 
     public static void play(Effect type, ClientWorld world, Vec3d pos, float yaw, UUID victim) {
         if (type == Effect.NONE) return;
         if (ACTIVE.size() >= 25) ACTIVE.remove(0);
         ACTIVE.add(new Active(type, pos, yaw, System.currentTimeMillis(), Skins.get(victim)));
-        SoundEvent sound = switch (type) {
-            case TREX, DRAGON -> SoundEvents.ENTITY_ENDER_DRAGON_GROWL;
-            case HAMMER, ANVIL, GOLD -> SoundEvents.BLOCK_ANVIL_LAND;
-            case ICE, SHATTER -> SoundEvents.BLOCK_GLASS_BREAK;
-            case METEOR, ROCKET -> SoundEvents.ENTITY_GENERIC_EXPLODE.value();
-            default -> SoundEvents.BLOCK_BEACON_ACTIVATE;
+        String own = switch (type) {
+            case TREX, DRAGON, CROCODILE -> "roar";
+            case NUKE, METEOR, ROCKET, FIREWORKS, VOLCANO, TRAIN, FIST -> "boom";
+            case LIGHTNING -> "thunder";
+            case SHARK, WHALE, KRAKEN -> "splash";
+            case FUN_CAT, CATBED -> "meow";
+            case FUN_DOG -> "woof";
+            case DOGBOWL -> "crunch";
+            default -> type.name().startsWith("RAG_") || type.motion >= 0 ? "whoosh" : "chime";
         };
+        SoundEvent sound = type == Effect.ANVIL || type == Effect.HAMMER
+                ? SoundEvents.BLOCK_ANVIL_LAND : SoundEvent.of(Identifier.of("killfx", own));
         world.playSoundClient(pos.x, pos.y, pos.z, sound, SoundCategory.PLAYERS, 1f, 1f, false);
     }
 
-    private static void render() {
+    private static final Identifier WHITE = Identifier.of("killfx", "textures/white.png");
+    private static WorldRenderContext ctx;
+    private static Vec3d camera, ro, rx, ry, rz;
+    private static double yaw;
+    private static int worldLight;
+    private static boolean skinPass;
+
+    private static void render(WorldRenderContext context) {
+        ctx = context;
+        camera = context.worldState().cameraRenderState.pos;
         long now = System.currentTimeMillis();
         ACTIVE.removeIf(a -> now - a.start > life(a.type) * 1000);
         for (Active a : ACTIVE) {
             cur = a;
+            yaw = a.yaw;
+            var world = MinecraftClient.getInstance().world;
+            worldLight = world == null ? 0xF000F0
+                    : WorldRenderer.getLightmapCoordinates(world, BlockPos.ofFloored(a.pos.add(0, 1, 0)));
+            ry = null;
+            pour = 1;
             double t = (now - a.start) / 1000.0;
             time = t;
             remaining = life(a.type) - t;
@@ -67,7 +94,7 @@ public class Effects {
     private static double rnd(int i) { double v = Math.sin(i * 12.9898 + 1.3) * 43758.5453; return v - Math.floor(v); }
 
     private static Vec3d at(double x, double y, double z) {
-        double r = Math.toRadians(cur.yaw), c = Math.cos(r), s = Math.sin(r);
+        double r = Math.toRadians(yaw), c = Math.cos(r), s = Math.sin(r);
         return cur.pos.add(x * c - z * s, y, x * s + z * c);
     }
 
@@ -77,8 +104,20 @@ public class Effects {
     }
 
     private static void quad(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int color) {
-        GizmoDrawing.quad(a, b, c, d, DrawStyle.filled(color));
-        GizmoDrawing.quad(d, c, b, a, DrawStyle.filled(color));
+        VertexConsumer buffer = ctx.consumers().getBuffer(alpha >= 255
+                ? RenderLayers.entitySolid(WHITE) : RenderLayers.entityTranslucent(WHITE));
+        MatrixStack.Entry entry = ctx.matrices().peek();
+        for (Vec3d p : new Vec3d[]{a, b, c, d, d, c, b, a})
+            buffer.vertex(entry, (float) (p.x - camera.x), (float) (p.y - camera.y), (float) (p.z - camera.z))
+                    .color(color).texture(0.5f, 0.5f).overlay(OverlayTexture.DEFAULT_UV)
+                    .light(skinPass || !glows() ? worldLight : 0xF000F0).normal(entry, 0, 1, 0);
+    }
+
+    private static boolean glows() {
+        return switch (cur.type) {
+            case LIGHTNING, LASER, SUNBEAM, NUKE, FIREWORKS, METEOR, FIRE -> true;
+            default -> cur.type.motion >= 0;
+        };
     }
 
     /** Quader: Mitte unten (x, y, z), Größe w/h/d. */
@@ -131,20 +170,23 @@ public class Effects {
         part(x, y, z, w, h, d, ou, ov, 0.3 * px);
     }
 
+    private static boolean overlay;
+
     private static void part(double cx, double y, double cz, int w, int h, int d, int u, int v, double g) {
+        overlay = g > 0;
         double x0 = cx - w * px / 2 - g, x1 = cx + w * px / 2 + g, z0 = cz - d * px / 2 - g, z1 = cz + d * px / 2 + g;
         double y1 = y + h * py + g, pw = (x1 - x0) / w, ph = (y1 - y + g) / h, pd = (z1 - z0) / d;
         for (int r = 0; r < h; r++) {
             double top = y1 - r * ph, low = top - ph;
             for (int c = 0; c < w; c++) {
                 double a = x0 + c * pw, b = x1 - c * pw;
-                pixel(u + d + c, v + d + r, 1.0, a, top, z1, a + pw, top, z1, a + pw, low, z1, a, low, z1);
-                pixel(u + 2 * d + w + c, v + d + r, 0.8, b, top, z0, b - pw, top, z0, b - pw, low, z0, b, low, z0);
+                pixel(u + d + c, v + d + r, 0.85, a, top, z1, a + pw, top, z1, a + pw, low, z1, a, low, z1);
+                pixel(u + 2 * d + w + c, v + d + r, 0.75, b, top, z0, b - pw, top, z0, b - pw, low, z0, b, low, z0);
             }
             for (int c = 0; c < d; c++) {
                 double a = z0 + c * pd, b = z1 - c * pd;
-                pixel(u + c, v + d + r, 0.7, x0, top, a, x0, top, a + pd, x0, low, a + pd, x0, low, a);
-                pixel(u + d + w + c, v + d + r, 0.7, x1, top, b, x1, top, b - pd, x1, low, b - pd, x1, low, b);
+                pixel(u + c, v + d + r, 0.65, x0, top, a, x0, top, a + pd, x0, low, a + pd, x0, low, a);
+                pixel(u + d + w + c, v + d + r, 0.65, x1, top, b, x1, top, b - pd, x1, low, b - pd, x1, low, b);
             }
         }
         for (int r = 0; r < d; r++)
@@ -157,7 +199,7 @@ public class Effects {
     private static void pixel(int u, int v, double light, double ax, double ay, double az, double bx, double by,
                               double bz, double cx, double cy, double cz, double dx, double dy, double dz) {
         int argb = cur.skin[v * 64 + u];
-        if ((argb >>> 24) < 128) return;
+        if (overlay && (argb >>> 24) < 128) return;
         int rgb = argb & 0xFFFFFF;
         double edge = pour * 35 * py - rnd(u * 31 + v * 7) * 3 * py, h = ay - baseY;
         if (tint >= 0 && h <= edge) {
@@ -177,7 +219,9 @@ public class Effects {
             if (Math.abs((u + v) * 0.012 + h * 0.3 - (time * 0.7) % 3) < 0.06) rgb = mix(rgb, 0xFFFFFF, 0.6);
             if (pour < 1 && h > edge - 1.5 * py) rgb = mix(rgb, 0xFFFFFF, 0.55); // leuchtende Kante
         }
-        quad(at(ax, ay, az), at(bx, by, bz), at(cx, cy, cz), at(dx, dy, dz), shade(rgb, Math.min(1, light)));
+        skinPass = true;
+        quad(rig(ax, ay, az), rig(bx, by, bz), rig(cx, cy, cz), rig(dx, dy, dz), shade(rgb, Math.min(1, light)));
+        skinPass = false;
     }
 
     private static int mix(int a, int b, double f) {
@@ -693,11 +737,208 @@ public class Effects {
                     }
                 }
             }
+            case CATBED -> catbed(t);
+            case DOGBOWL -> dogbowl(t);
             default -> {
-                if (type.isStatue()) statue(t, type.color);
+                if (type.name().startsWith("RAG_")) ragdoll(t, type.ordinal() - Effect.RAG_FALL.ordinal());
+                else if (type.name().startsWith("FUN_")) fun(t, type.ordinal() - Effect.FUN_CAT.ordinal());
+                else if (type.isStatue()) statue(t, type.color);
                 else extra(type, t);
             }
         }
+    }
+
+    /** Lokaler Punkt, bei Bedarf in ein gedrehtes Körperteil umgerechnet. */
+    private static Vec3d rig(double x, double y, double z) {
+        if (ry == null) return at(x, y, z);
+        Vec3d p = ro.add(rx.multiply(x)).add(ry.multiply(y)).add(rz.multiply(z));
+        return at(p.x, p.y, p.z);
+    }
+
+    private static void frame(Vec3d origin, Vec3d up) {
+        ro = origin;
+        ry = up.normalize();
+        Vec3d side = new Vec3d(1, 0, 0);
+        if (Math.abs(ry.x) > 0.95) side = new Vec3d(0, 0, 1);
+        rx = side.subtract(ry.multiply(side.dotProduct(ry))).normalize();
+        rz = rx.crossProduct(ry);
+    }
+
+    // ---- Ragdoll: 7 Punkte, mit Stäben verbunden ----
+    private static final class Doll { Vec3d[] p, old; int steps; }
+    private static final Map<Active, Doll> DOLLS = new IdentityHashMap<>();
+    private static final Vec3d[] POSE = {new Vec3d(0, 1.89, 0), new Vec3d(0, 1.42, 0), new Vec3d(0, 0.71, 0),
+            new Vec3d(-0.4, 0.75, 0), new Vec3d(0.4, 0.75, 0), new Vec3d(-0.13, 0, 0), new Vec3d(0.13, 0, 0)};
+    private static final int[][] STICKS = {{0, 1}, {1, 2}, {0, 2}, {1, 3}, {1, 4}, {2, 5}, {2, 6}};
+    // je Art: vx, vy, vz oben, vz unten, Drehung, Schwerkraft, Sprungkraft
+    private static final double[][] KICK = {{0, 0, 1.5, 0, 0, 12, 0}, {0, 2, -4, -1, 0, 12, 0}, {0, 10, 0, 0, 1, 9, 0},
+            {0, 4, 0, 0, 6, 12, 0}, {0, 0, -1, -7, 0, 12, 0}, {0, 8, -7, -5, 0, 12, 0}, {0, -3, 4, -1, 0, 30, 0.4},
+            {0.3, 2.5, 0.2, -0.2, 0.6, 0.4, 0}, {0, 7, 5, -3, 0, 12, 0}, {1, 6, -1, -1, 1, 12, 0.85}};
+
+    private static void ragdoll(double t, int kind) {
+        double[] k = KICK[kind];
+        double dt = 1.0 / 60;
+        Doll d = DOLLS.get(cur);
+        if (d == null) {
+            d = new Doll();
+            d.p = POSE.clone();
+            d.old = new Vec3d[7];
+            for (int i = 0; i < 7; i++) {
+                double high = POSE[i].y / 1.89;
+                Vec3d v = new Vec3d(k[0] - k[4] * POSE[i].z, k[1] + k[4] * POSE[i].x * 2, k[2] * high + k[3] * (1 - high));
+                d.old[i] = POSE[i].subtract(v.multiply(dt));
+            }
+            DOLLS.put(cur, d);
+        }
+        while (d.steps < Math.min(t, 8) * 60) {
+            d.steps++;
+            for (int i = 0; i < 7; i++) {
+                Vec3d now = d.p[i], next = now.add(now.subtract(d.old[i]).multiply(0.995)).add(0, -k[5] * dt * dt, 0);
+                d.old[i] = now;
+                d.p[i] = next;
+            }
+            for (int round = 0; round < 6; round++)
+                for (int[] s : STICKS) {
+                    Vec3d gap = d.p[s[1]].subtract(d.p[s[0]]);
+                    double len = gap.length(), want = POSE[s[0]].distanceTo(POSE[s[1]]);
+                    if (len < 1e-4) continue;
+                    Vec3d fix = gap.multiply((len - want) / len * 0.5);
+                    d.p[s[0]] = d.p[s[0]].add(fix);
+                    d.p[s[1]] = d.p[s[1]].subtract(fix);
+                }
+            for (int i = 0; i < 7; i++) {
+                Vec3d p = d.p[i];
+                if (p.y >= 0.12) continue;
+                Vec3d move = p.subtract(d.old[i]);
+                d.p[i] = new Vec3d(p.x, 0.12, p.z);
+                d.old[i] = new Vec3d(p.x - move.x * 0.7, 0.12 + move.y * k[6], p.z - move.z * 0.7);
+            }
+        }
+        px = py = 0.059;
+        baseY = 0;
+        tint = -1;
+        bone(d.p[2], d.p[1], 8, 12, 4, 16, 16, 16, 32);
+        bone(d.p[1], d.p[0], 8, 8, 8, 0, 0, 32, 0);
+        bone(d.p[3], d.p[1], 4, 12, 4, 40, 16, 40, 32);
+        bone(d.p[4], d.p[1], 4, 12, 4, 32, 48, 48, 48);
+        bone(d.p[5], d.p[2], 4, 12, 4, 0, 16, 0, 32);
+        bone(d.p[6], d.p[2], 4, 12, 4, 16, 48, 0, 48);
+        ry = null;
+    }
+
+    private static void bone(Vec3d from, Vec3d to, int w, int h, int d, int u, int v, int ou, int ov) {
+        frame(from, to.subtract(from));
+        limb(0, 0, 0, w, h, d, u, v, ou, ov);
+    }
+
+    // ---- Pixelschrift, immer zur Kamera gedreht ----
+    private static final Map<Character, String> FONT = new HashMap<>();
+    static {
+        String[] g = {"A eh vh h", "B uh uh u", "C fg gg f", "E vg ug v", "F vg ug g", "G fg nh f", "H hh vh h",
+                "I e4 44 e", "K hi oi h", "M hr lh h", "N hp lj h", "O eh hh e", "P uh ug g", "Q eh li d",
+                "R uh ui h", "U hh hh e", "W hh lr h", "Z v2 48 v"};
+        for (String s : g) FONT.put(s.charAt(0), s.substring(2).replace(" ", ""));
+    }
+
+    private static void word(String text, double y, int rgb) {
+        double keep = yaw;
+        yaw = Math.toDegrees(Math.atan2(-(camera.x - cur.pos.x), camera.z - cur.pos.z));
+        double s = 0.07, x = -(text.length() * 6 - 1) * s / 2;
+        for (char ch : text.toCharArray()) {
+            String rows = FONT.get(ch);
+            if (rows != null)
+                for (int r = 0; r < 5; r++)
+                    for (int c = 0; c < 5; c++)
+                        if ((Character.digit(rows.charAt(r), 32) & (16 >> c)) != 0)
+                            box(x + c * s, y + (4 - r) * s, 0, s, s, s, rgb);
+            x += 6 * s;
+        }
+        yaw = keep;
+    }
+
+    private static void fun(double t, int kind) {
+        human(0, 0, 0, 1, 1, kind == 5 ? 0x50C040 : kind == 4 ? 0xFF9AB0 : -1);
+        String[] words = {"MEOW", "WUFF WUFF", "HOPP", "MUH", "OINK", "QUAK", "QUAK", "BOCK BOCK", "HEHE", "WOW", "HONK", "COOL", "PARTY", "ZZZ"};
+        int[] ear = {0xE8A050, 0x8B5A2B, 0xF0F0F0, 0x6B4A30, 0xFF9AB0, 0x50C040, 0xFFD020, 0xE02020, 0xC01018, 0xFFFFFF};
+        double pop = clamp(t * 3), wag = Math.sin(t * 6) * 0.03, top = 1.89;
+        for (int side = -1; side <= 1; side += 2) {
+            double x = side * 0.17;
+            if (kind == 0) for (int i = 0; i < 4; i++) {
+                box(x + wag, top + i * 0.06, 0, (0.2 - i * 0.05) * pop, 0.06 * pop, 0.1, ear[0]);
+                if (i < 2) box(x + wag, top + i * 0.06, 0.06, (0.1 - i * 0.05) * pop, 0.06, 0.02, 0xFF9AB0);
+            }
+            else if (kind == 1) {
+                box(side * 0.3, top - 0.08, 0, 0.12 * pop, 0.1, 0.2, ear[1]);
+                box(side * 0.36 + wag, top - 0.45, 0, 0.09 * pop, 0.42 * pop, 0.2, 0x6E4520);
+            }
+            else if (kind == 2) { box(x + wag * 3, top, 0, 0.14, 0.6 * pop, 0.08, ear[2]); box(x + wag * 3, top + 0.05, 0.05, 0.06, 0.45 * pop, 0.02, 0xFF9AB0); }
+            else if (kind == 3 || kind == 8) { box(side * 0.26, top, 0, 0.1, 0.16 * pop, 0.1, kind == 3 ? 0xEDE4D0 : ear[8]); box(side * 0.32, top + 0.14, 0, 0.07, 0.14 * pop, 0.07, kind == 3 ? 0xEDE4D0 : ear[8]); }
+            else if (kind == 4) box(x, top, 0, 0.16, 0.14 * pop, 0.08, ear[4]);
+            else if (kind == 5) { box(x, top, 0.15, 0.18, 0.18 * pop, 0.16, 0xF0FFF0); box(x, top + 0.05, 0.24, 0.07, 0.07, 0.03, 0x101010); }
+        }
+        if (kind == 4) box(0, 1.52, 0.27, 0.2, 0.13, 0.08, 0xF0708A);
+        if (kind == 6 || kind == 7) box(0, 1.52, 0.33, 0.24, 0.09, 0.22, 0xFF9010);
+        if (kind == 7) for (int i = -1; i <= 1; i++) box(0, top, i * 0.12, 0.07, 0.16 - Math.abs(i) * 0.05, 0.1, 0xE02020);
+        if (kind == 9) for (int i = 0; i < 7; i++) box(0, top + i * 0.07, 0.15 + i * 0.02, 0.11 - i * 0.012, 0.07, 0.11 - i * 0.012, i % 2 == 0 ? 0xFFF4C0 : 0xFF90E0);
+        if (kind == 10) { box(0, 1.57, 0.28, 0.14, 0.14, 0.12, 0xE01020); for (int i = -3; i <= 3; i++) box(i * 0.11, top - 0.05 + rnd(i + 9) * 0.1, 0, 0.18, 0.18, 0.4, i % 2 == 0 ? 0xFF8020 : 0x30C050); }
+        if (kind == 11) { double y = 1.62 + (1 - pop) * 1.5; box(0, y + 0.06, 0.27, 0.52, 0.04, 0.03, 0x101014); for (int s = -1; s <= 1; s += 2) box(s * 0.13, y - 0.02, 0.28, 0.18, 0.11, 0.03, 0x181830); }
+        if (kind == 12) { for (int i = 0; i < 8; i++) box(0, top + i * 0.07, 0, 0.32 - i * 0.04, 0.07, 0.32 - i * 0.04, i % 2 == 0 ? 0xFF3080 : 0x30C0FF); burst(2.4, t - 0.3, 60, 1.5, 0.07, 0xFF4060, 0xFFE040, 0x40C0FF); }
+        word(words[kind], 2.55 + Math.sin(t * 4) * 0.08 + (kind == 13 ? (t % 2) * 0.3 : 0), kind == 8 ? 0xFF3030 : 0xFFF0A0);
+    }
+
+    private static void cat(double x, double y, double z, double t, int fur) {
+        double hop = Math.abs(Math.sin(t * 7)) * 0.05;
+        for (int i = -1; i <= 1; i += 2)
+            for (int j = -1; j <= 1; j += 2) box(x + i * 0.1, y, z + j * 0.16, 0.08, 0.18 + hop, 0.08, fur);
+        box(x, y + 0.16 + hop, z, 0.3, 0.26, 0.52, fur);
+        box(x, y + 0.34 + hop, z + 0.34, 0.32, 0.28, 0.26, fur);
+        for (int i = -1; i <= 1; i += 2) {
+            box(x + i * 0.11, y + 0.62 + hop, z + 0.34, 0.08, 0.11, 0.07, fur);
+            box(x + i * 0.08, y + 0.48 + hop, z + 0.48, 0.05, 0.07, 0.02, 0x40E060);
+        }
+        for (int i = 0; i < 5; i++) box(x + Math.sin(t * 3 + i * 0.5) * 0.05 * i, y + 0.35 + i * 0.09, z - 0.3 - i * 0.03, 0.07, 0.1, 0.07, fur);
+    }
+
+    private static void catbed(double t) {
+        double go = clamp(t / 2), lay = clamp((t - 1) * 1.5);
+        for (int i = 0; i < 28; i++) {
+            double a = i * 0.2244;
+            box(Math.cos(a) * 1.25, 0, Math.sin(a) * 1.25, 0.34, 0.32 + 0.04 * (i % 2), 0.34, 0xB0406A);
+        }
+        box(0, 0, 0, 2.1, 0.14, 2.1, 0xF4C8D8);
+        frame(new Vec3d(0, 0.3 * lay, 0.95 * lay), new Vec3d(0, 1 - lay, -lay));
+        human(0, 0, 0, 1, 1, -1);
+        double collar = 1.38 + (1 - clamp(t - 2.5)) * 1.2;
+        for (int i = 0; i < 12; i++) box(Math.cos(i * 0.524) * 0.26, collar, Math.sin(i * 0.524) * 0.18, 0.13, 0.08, 0.13, 0xD01830);
+        double swing = Math.sin(t * 9) * 0.04;
+        box(swing, collar - 0.14, 0.24, 0.15, 0.14, 0.1, 0xF5C518);
+        box(swing, collar - 0.14, 0.3, 0.09, 0.03, 0.02, 0x503800);
+        ry = null;
+        int[] fur = {0xE89040, 0x404048, 0xF0F0F0};
+        for (int i = 0; i < 3; i++) {
+            double a = i * 2.094 + 0.5 + t * 0.5 * (1 - clamp(t - 3)), r = 3 - go * 1.25;
+            cat(Math.cos(a) * r, 0, Math.sin(a) * r, t * (t < 3 ? 1 : 0.3), fur[i]);
+        }
+        if (t > 3) word("MEOW", 1.6 + Math.sin(t * 3) * 0.1, 0xFFF0A0);
+    }
+
+    private static void dogbowl(double t) {
+        double down = clamp(t), eat = t > 1 ? Math.abs(Math.sin(t * 6)) * 0.18 : 0;
+        px = py = 0.059;
+        tint = -1;
+        baseY = 0;
+        frame(new Vec3d(0, 0.72 - 0.0 * down, -0.55), new Vec3d(0, 1 - down, down));
+        limb(0, 0, 0, 8, 12, 4, 16, 16, 16, 32);
+        ry = null;
+        for (int s = -1; s <= 1; s += 2) {
+            limb(s * 0.13, 0, -0.55, 4, 12, 4, s < 0 ? 0 : 16, s < 0 ? 16 : 48, 0, s < 0 ? 32 : 48);
+            limb(s * 0.36, 0, 0.1, 4, 12, 4, s < 0 ? 40 : 32, s < 0 ? 16 : 48, s < 0 ? 40 : 48, s < 0 ? 32 : 48);
+        }
+        limb(0, 1.3 - down * 0.85 - eat, 0.35, 8, 8, 8, 0, 0, 32, 0);
+        for (int i = 0; i < 20; i++) box(Math.cos(i * 0.314) * 0.42, 0, 0.75 + Math.sin(i * 0.314) * 0.42, 0.15, 0.2, 0.15, 0xD02828);
+        box(0, 0, 0.75, 0.75, 0.08, 0.75, 0x901818);
+        for (int i = 0; i < 26; i++) box(rnd(i) * 0.55 - 0.27, 0.07 + rnd(i + 2) * 0.08, 0.5 + rnd(i + 5) * 0.5, 0.11, 0.09, 0.11, i % 2 == 0 ? 0x8A5A28 : 0x6A3E18);
+        if (t > 1) { burst(0.3, (t - 1) % 1.2, 6, 0.6, 0.05, 0x8A5A28); word("WUFF", 2 + eat, 0xFFF0A0); }
     }
 
     private static void trex(double t) {
