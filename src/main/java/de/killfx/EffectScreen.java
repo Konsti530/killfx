@@ -10,10 +10,10 @@ import java.util.*;
 
 public class EffectScreen extends Screen {
     private static final String[] TABS = {"Alle", "Tiere", "Action", "Statuen", "Symbole", "Stürme", "Magie", "Ragdoll", "Lustig", "Tiergruppen", "Kreise", "Abwurf",
-            "Brunnen", "Kristalle", "Planeten", "Schockwellen", "Pflanzen", "Strahlen", "Mauern", "Auflösen", "Geschosse", "Bänder", "Wolken", "Stapel", "Versinken", "Verformen", "Klone", "Ketten", "Aufblasen", "Kanonen", "Karussell", "Musik"};
+            "Brunnen", "Kristalle", "Planeten", "Schockwellen", "Pflanzen", "Strahlen", "Mauern", "Auflösen", "Geschosse", "Bänder", "Wolken", "Stapel", "Versinken", "Verformen", "Klone", "Ketten", "Aufblasen", "Kanonen", "Karussell", "Musik", "Kombis"};
     private static final int[] COLORS = {0xFFFFFF, 0x60D050, 0xFF6030, 0xF5C518, 0x40C0FF, 0x40FFC0, 0xC060FF, 0xFF4090, 0xFFE860, 0xE08830, 0x40E0FF, 0xB0B0C0,
             0x30A0FF, 0xA040E0, 0x8070FF, 0xFF8030, 0x50D050, 0xFFF080, 0xC09060, 0xD0D0E0, 0xFF5050, 0xFF70C0,
-            0x90B0D0, 0xD0A060, 0x806040, 0xC080FF, 0x60E0A0, 0x909098, 0xFF9090, 0xA05030, 0xFFB040, 0x40FFFF};
+            0x90B0D0, 0xD0A060, 0x806040, 0xC080FF, 0x60E0A0, 0x909098, 0xFF9090, 0xA05030, 0xFFB040, 0x40FFFF, 0xFF80FF};
     private static final String ANIMALS = " TREX SHARK DRAGON KRAKEN SNAKE WHALE BUTTERFLIES SPIDER CROCODILE EAGLE PHOENIX ";
     private static final String ACTION = " HAMMER ANVIL ROCKET METEOR TORNADO FIRE SHATTER LASER SWORDS VOLCANO PIANO FIST NUKE TRAIN FIREWORKS CONFETTI LIGHTNING ";
     private static int tab, scroll, catScroll;
@@ -24,6 +24,8 @@ public class EffectScreen extends Screen {
     private static int group(Effect e) {
         if (ANIMALS.contains(" " + e.name() + " ")) return 1;
         if (ACTION.contains(" " + e.name() + " ")) return 2;
+        if (e.name().startsWith("MIX_")) return 32;
+        if (e == Effect.TRASH || e == Effect.CARPET || e == Effect.LITTER || e == Effect.GOODBOY) return 8;
         if (e == Effect.TOAST || e == Effect.SANDWORM || e == Effect.BANANA) return 8;
         if (e.name().startsWith("Y")) return 22 + e.name().charAt(1) - '0';
         if (e.name().startsWith("X")) return 12 + e.name().charAt(1) - '0';

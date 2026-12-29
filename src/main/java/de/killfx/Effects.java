@@ -29,7 +29,7 @@ public class Effects {
         WorldRenderEvents.AFTER_ENTITIES.register(Effects::render);
     }
 
-    public static void clear() { ACTIVE.clear(); DOLLS.clear(); }
+    public static void clear() { ACTIVE.clear(); DOLLS.clear(); MESHES.clear(); }
 
     public static void play(Effect type, ClientWorld world, Vec3d pos, float yaw, UUID victim) {
         if (type == Effect.NONE) return;
@@ -59,6 +59,10 @@ public class Effects {
     private static WorldRenderContext ctx;
     private static Vec3d camera, ro, rx, ry, rz;
     private static double yaw;
+    private static final class Mesh { float[] xyz = new float[3072]; int[] color = new int[1024], light = new int[1024]; int n; long built; }
+    private static final Map<Active, Mesh> MESHES = new IdentityHashMap<>();
+    private static Mesh mesh;
+    private static boolean hideHuman;
     private static int detail;
     private static int worldLight;
     private static boolean skinPass;
@@ -70,6 +74,7 @@ public class Effects {
         camera = context.worldState().cameraRenderState.pos;
         long now = System.currentTimeMillis();
         ACTIVE.removeIf(a -> now - a.start > life(a.type) * 1000);
+        MESHES.keySet().removeIf(k -> ACTIVE.stream().noneMatch(x -> x == k));
         for (Active a : ACTIVE) {
             cur = a;
             yaw = a.yaw;
@@ -86,7 +91,14 @@ public class Effects {
             time = t;
             remaining = life(a.type) - t;
             alpha = (int) (255 * Math.max(0.02, Math.min(1, remaining)));
-            draw(a.type, t);
+            Mesh cached = MESHES.computeIfAbsent(a, key -> new Mesh());
+            if (now - cached.built >= 33) {
+                cached.built = now;
+                cached.n = 0;
+                mesh = cached;
+                draw(a.type, t);
+            }
+            replay(cached);
         }
     }
 
@@ -116,13 +128,31 @@ public class Effects {
     }
 
     private static void quad(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int color) {
+        Mesh m = mesh;
+        if (m.n + 4 > m.color.length) {
+            m.xyz = Arrays.copyOf(m.xyz, m.xyz.length * 2);
+            m.color = Arrays.copyOf(m.color, m.color.length * 2);
+            m.light = Arrays.copyOf(m.light, m.light.length * 2);
+        }
+        int light = skinPass || !glows() ? worldLight : 0xF000F0;
+        for (Vec3d p : new Vec3d[]{a, b, c, d}) {
+            m.xyz[m.n * 3] = (float) (p.x - cur.pos.x);
+            m.xyz[m.n * 3 + 1] = (float) (p.y - cur.pos.y);
+            m.xyz[m.n * 3 + 2] = (float) (p.z - cur.pos.z);
+            m.color[m.n] = color;
+            m.light[m.n++] = light;
+        }
+    }
+
+    private static void replay(Mesh m) {
         VertexConsumer buffer = ctx.consumers().getBuffer(alpha >= 255
                 ? RenderLayers.entityCutoutNoCull(WHITE) : RenderLayers.entityTranslucent(WHITE));
         MatrixStack.Entry entry = ctx.matrices().peek();
-        for (Vec3d p : new Vec3d[]{a, b, c, d})
-            buffer.vertex(entry, (float) (p.x - camera.x), (float) (p.y - camera.y), (float) (p.z - camera.z))
-                    .color(color).texture(0.5f, 0.5f).overlay(OverlayTexture.DEFAULT_UV)
-                    .light(skinPass || !glows() ? worldLight : 0xF000F0).normal(entry, 0, 1, 0);
+        float ox = (float) (cur.pos.x - camera.x), oy = (float) (cur.pos.y - camera.y), oz = (float) (cur.pos.z - camera.z);
+        for (int i = 0; i < m.n; i++)
+            buffer.vertex(entry, m.xyz[i * 3] + ox, m.xyz[i * 3 + 1] + oy, m.xyz[i * 3 + 2] + oz)
+                    .color(m.color[i] & 0xFFFFFF | alpha << 24).texture(0.5f, 0.5f).overlay(OverlayTexture.DEFAULT_UV)
+                    .light(m.light[i]).normal(entry, 0, 1, 0);
     }
 
     private static boolean glows() {
@@ -136,25 +166,33 @@ public class Effects {
     private static void box(double x, double y, double z, double w, double h, double d, int rgb) {
         if (w <= 0 || h <= 0 || d <= 0) return;
         double x0 = x - w / 2, x1 = x + w / 2, y1 = y + h, z0 = z - d / 2, z1 = z + d / 2;
-        Vec3d a = at(x0, y, z0), b = at(x1, y, z0), c = at(x1, y, z1), e = at(x0, y, z1);
-        Vec3d f = at(x0, y1, z0), g = at(x1, y1, z0), i = at(x1, y1, z1), j = at(x0, y1, z1);
-        face(f, g, i, j, rgb, 1.0);
-        face(a, b, c, e, rgb, 0.5);
-        face(a, b, g, f, rgb, 0.8);
-        face(e, c, i, j, rgb, 0.8);
-        face(a, e, j, f, rgb, 0.65);
-        face(b, c, i, g, rgb, 0.65);
+        Vec3d a = rig(x0, y, z0), b = rig(x1, y, z0), c = rig(x1, y, z1), e = rig(x0, y, z1);
+        Vec3d f = rig(x0, y1, z0), g = rig(x1, y1, z0), i = rig(x1, y1, z1), j = rig(x0, y1, z1);
+        // unsichtbare Rückseiten gar nicht erst berechnen
+        double r = Math.toRadians(yaw), dx = camera.x - cur.pos.x, dz = camera.z - cur.pos.z;
+        double lx = dx * Math.cos(r) + dz * Math.sin(r), ly = camera.y - cur.pos.y, lz = dz * Math.cos(r) - dx * Math.sin(r);
+        boolean all = ry != null;
+        if (all || ly > y1) face(f, g, i, j, rgb, 1.0);
+        if (all || ly < y) face(a, b, c, e, rgb, 0.5);
+        if (all || lz < z0) face(a, b, g, f, rgb, 0.8);
+        if (all || lz > z1) face(e, c, i, j, rgb, 0.8);
+        if (all || lx < x0) face(a, e, j, f, rgb, 0.65);
+        if (all || lx > x1) face(b, c, i, g, rgb, 0.65);
     }
 
     private static void face(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int rgb, double light) {
-        int n = (int) Math.max(1, Math.min(detail, a.distanceTo(b) / 0.125));
-        int m = (int) Math.max(1, Math.min(detail, a.distanceTo(d) / 0.125));
+        int min = detail >= 5 ? 2 : 1;
+        int n = (int) Math.max(min, Math.min(detail, a.distanceTo(b) / 0.125));
+        int m = (int) Math.max(min, Math.min(detail, a.distanceTo(d) / 0.125));
         for (int u = 0; u < n; u++)
             for (int v = 0; v < m; v++) {
                 double u0 = (double) u / n, u1 = (u + 1.0) / n, v0 = (double) v / m, v1 = (v + 1.0) / m;
                 double grain = rnd(u * 7 + v * 13 + (rgb & 1023)), patch = rnd(u / 2 * 31 + v / 2 * 17 + (rgb >> 8 & 511));
                 double shine = m > 1 ? (double) v / (m - 1) : 0.5;
                 int tone = grain > 0.5 ? mix(rgb, 0xFFF2C0, (grain - 0.5) * 0.25) : mix(rgb, 0x201040, (0.5 - grain) * 0.3);
+                double pick = rnd(u * 53 + v * 91 + (rgb >> 3 & 255));
+                if (pick > 0.82) tone = mix(tone, (rgb >> 8 | rgb << 16) & 0xFFFFFF, 0.14); // Farbtupfer
+                else if (pick < 0.14) tone = mix(tone, 0xFFFFFF, 0.18);
                 double noise = 0.8 + 0.09 * patch + 0.16 * shine;
                 if (n > 2 && m > 2) {
                     if (u == 0 || v == 0) noise *= 0.82;
@@ -170,6 +208,7 @@ public class Effects {
     private static int tint;
 
     private static void human(double x, double y, double z, double s, double sy, int color) {
+        if (hideHuman) return;
         px = 0.059 * s;
         py = px * sy;
         baseY = y;
@@ -771,7 +810,19 @@ public class Effects {
             case CATBED -> catbed(t);
             case DOGBOWL -> dogbowl(t);
             default -> {
-                if (type == Effect.TOAST) toast(t);
+                if (type.name().startsWith("MIX_")) {
+                    Effect[] mains = {Effect.TOAST, Effect.SANDWORM, Effect.BANANA, Effect.TREX, Effect.UFO, Effect.GOLD, Effect.FIST, Effect.SHARK, Effect.DRAGON, Effect.ANGEL};
+                    Effect[] auras = {Effect.X3_0, Effect.GOLDRAIN, Effect.CIRCLE_FIRE, Effect.CIRCLE_FROST, Effect.STARFALL, Effect.PETALS, Effect.TORNADO, Effect.CONFETTI, Effect.HEARTS};
+                    String[] part = type.name().split("_");
+                    draw(mains[Integer.parseInt(part[1])], t);
+                    hideHuman = true;
+                    draw(auras[Integer.parseInt(part[2])], t);
+                    hideHuman = false;
+                } else if (type == Effect.TRASH) trash(t);
+                else if (type == Effect.CARPET) carpet(t);
+                else if (type == Effect.LITTER) litter(t);
+                else if (type == Effect.GOODBOY) goodboy(t);
+                else if (type == Effect.TOAST) toast(t);
                 else if (type == Effect.SANDWORM) sandworm(t);
                 else if (type == Effect.BANANA) banana(t);
                 else if (type.name().startsWith("Y")) show(type.name().charAt(1) - '0', type, t);
@@ -940,7 +991,7 @@ public class Effects {
     static {
         String[] g = {"A eh vh h", "B uh uh u", "C fg gg f", "E vg ug v", "F vg ug g", "G fg nh f", "H hh vh h",
                 "I e4 44 e", "K hi oi h", "M hr lh h", "N hp lj h", "O eh hh e", "P uh ug g", "Q eh li d",
-                "R uh ui h", "U hh hh e", "W hh lr h", "Z v2 48 v", "L gg gg v", "T v4 44 4", "Y ha 44 4"};
+                "R uh ui h", "U hh hh e", "W hh lr h", "D uh hh u", "Z v2 48 v", "L gg gg v", "T v4 44 4", "Y ha 44 4"};
         for (String s : g) FONT.put(s.charAt(0), s.substring(2).replace(" ", ""));
     }
 
@@ -1230,6 +1281,80 @@ public class Effects {
                     }
             }
         }
+    }
+
+    private static void trash(double t) {
+        double jump = clamp((t - 0.8) / 1.2), lid = clamp((t - 2.3) * 3);
+        if (t < 2.5) human(0, Math.sin(jump * 3.14) * 2.4 - clamp((t - 1.5) * 1.5) * 0.9, jump * 1.6, 1 - jump * 0.35, 1, -1);
+        for (int i = 0; i < 20; i++) {
+            double a = i * 0.314;
+            box(Math.cos(a) * 0.75, 0, 1.6 + Math.sin(a) * 0.75, 0.22, 1.35, 0.22, i % 2 == 0 ? 0x70808C : 0x8A9AA6);
+            box(Math.cos(a) * 0.8, 1.35, 1.6 + Math.sin(a) * 0.8, 0.27, 0.1, 0.27, 0xB0BEC8);
+        }
+        double y = 3.5 - lid * 2.05;
+        box(0, y, 1.6, 1.8, 0.16, 1.8, 0x8A9AA6);
+        box(0, y + 0.16, 1.6, 0.4, 0.18, 0.2, 0x506068);
+        for (int i = 0; i < 12; i++) box(rnd(i) * 2.4 - 1.2, 0, 1.6 + rnd(i + 2) * 2 - 1.6, 0.17, 0.12, 0.17, i % 3 == 0 ? 0xF4F0E0 : i % 3 == 1 ? 0xE8C020 : 0x50A040);
+        burst(1.5, t - 2.4, 25, 1.5, 0.12, 0xF4F0E0, 0x8A9AA6);
+    }
+
+    private static void carpet(double t) {
+        double lay = clamp(t), roll = clamp((t - 1.3) / 2), r = 0.25 + roll * 0.3, x = -2 + roll * 2;
+        frame(new Vec3d(0, 0.25 + 0.1 * lay, 0.95 * lay), new Vec3d(0, 1 - lay, -lay));
+        human(0, 0, 0, 1, 1, -1);
+        ry = null;
+        for (int i = 0; i < 12; i++) // flacher Teppich
+            for (int j = 0; j < 9; j++) {
+                double px0 = -1.6 + i * 0.28;
+                if (px0 < x) continue;
+                boolean edge = j == 0 || j == 8;
+                box(px0, 0, -1.1 + j * 0.27, 0.28, 0.07, 0.27, edge ? 0xE8C060 : (i + j) % 3 == 0 ? 0x2A4A90 : (i * j) % 5 == 0 ? 0xE8D8A8 : 0xA02830);
+            }
+        for (int n = 0; n < 16 && roll > 0; n++) {
+            double a = n * 0.3927 + roll * 9;
+            if (Math.sin(a) * r + r < 0) continue;
+            box(x + Math.cos(a) * r, r + Math.sin(a) * r - 0.1, 0, 0.22, 0.2, 2.45, n % 3 == 0 ? 0x2A4A90 : n % 3 == 1 ? 0xE8C060 : 0xA02830);
+        }
+        if (t > 3.5) word("MMMPF", 1.7, 0xFFF0A0);
+    }
+
+    private static void litter(double t) {
+        double in = clamp(t / 1.2);
+        for (int s = -1; s <= 1; s += 2) {
+            box(s * 0.95, 0, 0, 0.14, 0.45, 2, 0x3888D0);
+            box(0, 0, s * 0.95, 2, 0.45, 0.14, 0x3078C0);
+        }
+        for (int i = 0; i < 120; i++) box(rnd(i) * 1.7 - 0.85, 0.02 + rnd(i + 1) * 0.1, rnd(i + 2) * 1.7 - 0.85, 0.16, 0.08, 0.16, i % 3 == 0 ? 0xC8B890 : 0xE0D4B0);
+        double squat = t > 1.4 && t < 4 ? 0.7 : 1, y = Math.sin(in * 3.14) * 1.2 + 0.15;
+        human(0, y, -1.8 + in * 1.8, 1, squat, -1);
+        for (int i = 0; i < 12; i++) box(Math.cos(i * 0.524) * 0.26, y + 1.38 * squat, -1.8 + in * 1.8 + Math.sin(i * 0.524) * 0.18, 0.13, 0.08, 0.13, 0xD01830);
+        box(0, y + 1.24 * squat, -1.56 + in * 1.8, 0.15, 0.14, 0.1, 0xF5C518);
+        if (t > 2.6) {
+            double pop = clamp((t - 2.6) * 3);
+            for (int i = 0; i < 4; i++) box(0, 0.12 + i * 0.13 * pop, -0.55, (0.45 - i * 0.1) * pop, 0.14 * pop, (0.45 - i * 0.1) * pop, i % 2 == 0 ? 0x6A4018 : 0x7A4C20);
+            for (int i = 0; i < 3; i++) box(Math.sin(t * 4 + i * 2) * 0.3, 0.7 + (t * 0.5 + i * 0.3) % 1, -0.55, 0.06, 0.18, 0.06, 0x90C040);
+        }
+        if (t > 4) word("MEOW", 2.3, 0xFFF0A0);
+    }
+
+    private static void goodboy(double t) {
+        double sit = clamp(t);
+        human(0, -0.35 * sit, 0, 1, 1, -1);
+        for (int s = -1; s <= 1; s += 2) {
+            box(s * 0.3, 1.81 - 0.35 * sit, 0, 0.12, 0.1, 0.2, 0x8B5A2B);
+            box(s * 0.36, 1.44 - 0.35 * sit, 0, 0.09, 0.42, 0.2, 0x6E4520);
+        }
+        double pat = Math.abs(Math.sin(t * 6)) * 0.2;
+        if (t > 1) { // streichelnde Hand
+            box(0, 1.7 + pat, 0, 0.5, 0.18, 0.55, 0xE0A87E);
+            for (int i = 0; i < 4; i++) box(-0.18 + i * 0.12, 1.66 + pat, 0.36, 0.1, 0.12, 0.22, 0xD09870);
+            box(0, 1.88 + pat, -0.1, 0.34, 1.2, 0.34, 0x3060A0);
+            word("GOOD BOY", 3.4, 0xFFE860);
+        }
+        double f = clamp((t - 2.5) * 2);
+        box(0, 2.5 * (1 - f), 0.7, 0.6 * f, 0.13, 0.13, 0xF4F0E0);
+        for (int s = -1; s <= 1; s += 2) box(s * 0.33 * f, 2.5 * (1 - f) - 0.06, 0.7, 0.16 * f, 0.26 * f, 0.18, 0xF4F0E0);
+        burst(2, t - 3, 40, 1.5, 0.09, 0xFF4070, 0xFFE860);
     }
 
     private static void toast(double t) {
