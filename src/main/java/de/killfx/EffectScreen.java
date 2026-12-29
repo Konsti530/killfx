@@ -9,8 +9,8 @@ import net.minecraft.util.math.Vec3d;
 import java.util.*;
 
 public class EffectScreen extends Screen {
-    private static final String[] TABS = {"Alle", "Tiere", "Action", "Statuen", "Symbole", "Stürme", "Magie", "Ragdoll", "Lustig"};
-    private static final int[] COLORS = {0xFFFFFF, 0x60D050, 0xFF6030, 0xF5C518, 0x40C0FF, 0x40FFC0, 0xC060FF, 0xFF4090, 0xFFE860};
+    private static final String[] TABS = {"Alle", "Tiere", "Action", "Statuen", "Symbole", "Stürme", "Magie", "Ragdoll", "Lustig", "Tiergruppen", "Kreise", "Abwurf"};
+    private static final int[] COLORS = {0xFFFFFF, 0x60D050, 0xFF6030, 0xF5C518, 0x40C0FF, 0x40FFC0, 0xC060FF, 0xFF4090, 0xFFE860, 0xE08830, 0x40E0FF, 0xB0B0C0};
     private static final String ANIMALS = " TREX SHARK DRAGON KRAKEN SNAKE WHALE BUTTERFLIES SPIDER CROCODILE EAGLE PHOENIX ";
     private static final String ACTION = " HAMMER ANVIL ROCKET METEOR TORNADO FIRE SHATTER LASER SWORDS VOLCANO PIANO FIST NUKE TRAIN FIREWORKS CONFETTI LIGHTNING ";
     private static int tab, scroll;
@@ -20,6 +20,9 @@ public class EffectScreen extends Screen {
     private static int group(Effect e) {
         if (ANIMALS.contains(" " + e.name() + " ")) return 1;
         if (ACTION.contains(" " + e.name() + " ")) return 2;
+        if (e.name().startsWith("PET_")) return 9;
+        if (e.name().startsWith("CIRCLE_")) return 10;
+        if (e.name().startsWith("DROP_")) return 11;
         if (e.name().startsWith("RAG_")) return 7;
         if (e.name().startsWith("FUN_") || e == Effect.CATBED || e == Effect.DOGBOWL) return 8;
         return e.isStatue() ? 3 : e.rows != null ? 4 : e.motion >= 0 ? 5 : 6;
@@ -33,7 +36,7 @@ public class EffectScreen extends Screen {
     private int maxScroll() { return Math.max(0, (list().size() + 2) / 3 - visible()); }
 
     private void button(String label, int x, int y, int w, Runnable action) {
-        addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> action.run()).dimensions(x, y, w, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> action.run()).dimensions(x, y, w, 16).build());
     }
 
     @Override
@@ -41,7 +44,7 @@ public class EffectScreen extends Screen {
         int left = width / 2 - 120;
         for (int n = 0; n < TABS.length; n++) {
             int which = n;
-            button((n == tab ? "§e§l▶ " : "§7") + TABS[n], left - 68, 26 + n * 19, 64, () -> {
+            button((n == tab ? "§e§l▶ " : "§7") + TABS[n], left - 68, 22 + n * 16, 64, () -> {
                 tab = which;
                 scroll = 0;
                 clearAndInit();

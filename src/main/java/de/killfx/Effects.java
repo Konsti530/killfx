@@ -43,7 +43,7 @@ public class Effects {
             case FUN_CAT, CATBED -> "meow";
             case FUN_DOG -> "woof";
             case DOGBOWL -> "crunch";
-            default -> type.name().startsWith("RAG_") || type.motion >= 0 ? "whoosh" : "chime";
+            default -> type.name().startsWith("DROP_") ? "boom" : type.name().startsWith("CIRCLE_") ? "chime" : type.name().startsWith("RAG_") || type.motion >= 0 ? "whoosh" : "chime";
         };
         SoundEvent sound = type == Effect.ANVIL || type == Effect.HAMMER
                 ? SoundEvents.BLOCK_ANVIL_LAND : SoundEvent.of(Identifier.of("killfx", own));
@@ -116,7 +116,7 @@ public class Effects {
     private static boolean glows() {
         return switch (cur.type) {
             case LIGHTNING, LASER, SUNBEAM, NUKE, FIREWORKS, METEOR, FIRE -> true;
-            default -> cur.type.motion >= 0;
+            default -> cur.type.motion >= 0 && !cur.type.name().startsWith("PET_");
         };
     }
 
@@ -135,12 +135,12 @@ public class Effects {
     }
 
     private static void face(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int rgb, double light) {
-        int n = (int) Math.max(1, Math.min(6, a.distanceTo(b) / 0.18));
-        int m = (int) Math.max(1, Math.min(6, a.distanceTo(d) / 0.18));
+        int n = (int) Math.max(1, Math.min(10, a.distanceTo(b) / 0.125));
+        int m = (int) Math.max(1, Math.min(10, a.distanceTo(d) / 0.125));
         for (int u = 0; u < n; u++)
             for (int v = 0; v < m; v++) {
                 double u0 = (double) u / n, u1 = (u + 1.0) / n, v0 = (double) v / m, v1 = (v + 1.0) / m;
-                double noise = 0.84 + 0.16 * rnd(u * 7 + v * 13 + (rgb & 1023));
+                double noise = 0.87 + 0.08 * rnd(u * 7 + v * 13 + (rgb & 1023)) + 0.05 * rnd(u / 2 * 31 + v / 2 * 17) + 0.04 * v / m;
                 if (n > 2 && m > 2 && (u == 0 || v == 0 || u == n - 1 || v == m - 1)) noise *= 0.86;
                 quad(a.lerp(b, u0).lerp(d.lerp(c, u0), v0), a.lerp(b, u1).lerp(d.lerp(c, u1), v0),
                         a.lerp(b, u1).lerp(d.lerp(c, u1), v1), a.lerp(b, u0).lerp(d.lerp(c, u0), v1),
@@ -160,8 +160,8 @@ public class Effects {
         limb(x - 2 * px, y, z, 4, 12, 4, 0, 16, 0, 32);
         limb(x + 2 * px, y, z, 4, 12, 4, 16, 48, 0, 48);
         limb(x, y + 12 * py, z, 8, 12, 4, 16, 16, 16, 32);
-        limb(x - 6 * px, y + 12 * py, z, 4, 12, 4, 40, 16, 40, 32);
-        limb(x + 6 * px, y + 12 * py, z, 4, 12, 4, 32, 48, 48, 48);
+        limb(x - (4 + arm() / 2.0) * px, y + 12 * py, z, arm(), 12, 4, 40, 16, 40, 32);
+        limb(x + (4 + arm() / 2.0) * px, y + 12 * py, z, arm(), 12, 4, 32, 48, 48, 48);
         limb(x, y + 24 * py, z, 8, 8, 8, 0, 0, 32, 0);
     }
 
@@ -624,7 +624,7 @@ public class Effects {
             }
             case SHATTER -> {
                 if (t < 0.8) human(Math.sin(t * 60) * 0.05 * t, 0, 0, 1, 1, -1);
-                burst(1, t - 0.8, 110, 3, 0.16, SKIN, SHIRT, PANTS);
+                burst(1, t - 0.8, 110, 3, 0.16, skin(10, 12), skin(22, 24), skin(6, 24), skin(10, 10));
             }
             case SPIDER -> {
                 double drop = clamp(t / 1.5), y = 7 - drop * 4.8 + clamp(t - 3) * 8;
@@ -704,7 +704,7 @@ public class Effects {
                 for (int i = -1; i <= 1; i++)
                     for (int side = -1; side <= 1; side += 2) box(x + i * 0.85, 0.15, side * 0.55, 0.6, 0.6, 0.15, 0x18181C);
                 for (int i = 0; i < 7; i++) box(x + 0.8 - i * 0.6, 2.1 + i * 0.25, 0, 0.3 + i * 0.1, 0.3 + i * 0.1, 0.3 + i * 0.1, 0xC8C8C8);
-                burst(1, t - 1.55, 90, 3.5, 0.16, 0xE0A87E, 0x2FA8A8, 0x3B3F99);
+                burst(1, t - 1.55, 90, 3.5, 0.16, skin(10, 12), skin(22, 24), skin(6, 24), skin(10, 10));
             }
             case SUNBEAM -> {
                 double w = Math.min(clamp(t), clamp(4 - t)) * 1.3;
@@ -740,7 +740,10 @@ public class Effects {
             case CATBED -> catbed(t);
             case DOGBOWL -> dogbowl(t);
             default -> {
-                if (type.name().startsWith("RAG_")) ragdoll(t, type.ordinal() - Effect.RAG_FALL.ordinal());
+                if (type.name().startsWith("PET_")) pet(type, t);
+                else if (type.name().startsWith("CIRCLE_")) circle(type, t);
+                else if (type.name().startsWith("DROP_")) drop(type, t);
+                else if (type.name().startsWith("RAG_")) ragdoll(t, type.ordinal() - Effect.RAG_FALL.ordinal());
                 else if (type.name().startsWith("FUN_")) fun(t, type.ordinal() - Effect.FUN_CAT.ordinal());
                 else if (type.isStatue()) statue(t, type.color);
                 else extra(type, t);
@@ -819,8 +822,8 @@ public class Effects {
         tint = -1;
         bone(d.p[2], d.p[1], 8, 12, 4, 16, 16, 16, 32);
         bone(d.p[1], d.p[0], 8, 8, 8, 0, 0, 32, 0);
-        bone(d.p[3], d.p[1], 4, 12, 4, 40, 16, 40, 32);
-        bone(d.p[4], d.p[1], 4, 12, 4, 32, 48, 48, 48);
+        bone(d.p[3], d.p[1], arm(), 12, 4, 40, 16, 40, 32);
+        bone(d.p[4], d.p[1], arm(), 12, 4, 32, 48, 48, 48);
         bone(d.p[5], d.p[2], 4, 12, 4, 0, 16, 0, 32);
         bone(d.p[6], d.p[2], 4, 12, 4, 16, 48, 0, 48);
         ry = null;
@@ -836,7 +839,7 @@ public class Effects {
     static {
         String[] g = {"A eh vh h", "B uh uh u", "C fg gg f", "E vg ug v", "F vg ug g", "G fg nh f", "H hh vh h",
                 "I e4 44 e", "K hi oi h", "M hr lh h", "N hp lj h", "O eh hh e", "P uh ug g", "Q eh li d",
-                "R uh ui h", "U hh hh e", "W hh lr h", "Z v2 48 v"};
+                "R uh ui h", "U hh hh e", "W hh lr h", "Z v2 48 v", "L gg gg v", "T v4 44 4", "Y ha 44 4"};
         for (String s : g) FONT.put(s.charAt(0), s.substring(2).replace(" ", ""));
     }
 
@@ -932,13 +935,100 @@ public class Effects {
         ry = null;
         for (int s = -1; s <= 1; s += 2) {
             limb(s * 0.13, 0, -0.55, 4, 12, 4, s < 0 ? 0 : 16, s < 0 ? 16 : 48, 0, s < 0 ? 32 : 48);
-            limb(s * 0.36, 0, 0.1, 4, 12, 4, s < 0 ? 40 : 32, s < 0 ? 16 : 48, s < 0 ? 40 : 48, s < 0 ? 32 : 48);
+            limb(s * 0.36, 0, 0.1, arm(), 12, 4, s < 0 ? 40 : 32, s < 0 ? 16 : 48, s < 0 ? 40 : 48, s < 0 ? 32 : 48);
         }
         limb(0, 1.3 - down * 0.85 - eat, 0.35, 8, 8, 8, 0, 0, 32, 0);
         for (int i = 0; i < 20; i++) box(Math.cos(i * 0.314) * 0.42, 0, 0.75 + Math.sin(i * 0.314) * 0.42, 0.15, 0.2, 0.15, 0xD02828);
         box(0, 0, 0.75, 0.75, 0.08, 0.75, 0x901818);
         for (int i = 0; i < 26; i++) box(rnd(i) * 0.55 - 0.27, 0.07 + rnd(i + 2) * 0.08, 0.5 + rnd(i + 5) * 0.5, 0.11, 0.09, 0.11, i % 2 == 0 ? 0x8A5A28 : 0x6A3E18);
         if (t > 1) { burst(0.3, (t - 1) % 1.2, 6, 0.6, 0.05, 0x8A5A28); word("WUFF", 2 + eat, 0xFFF0A0); }
+    }
+
+    private static int arm() { return cur.skin[4096] == 1 ? 3 : 4; }
+    private static int skin(int u, int v) { return cur.skin[v * 64 + u] & 0xFFFFFF; }
+
+    /** Ein Tier: ears 0 spitz, 1 rund, 2 lang, 3 Vogel. */
+    private static void animal(double x, double z, double step, int fur, int second, int ears) {
+        double hop = Math.abs(Math.sin(step)) * 0.12;
+        for (int i = -1; i <= 1; i += 2)
+            for (int j = -1; j <= 1; j += 2) {
+                if (ears == 3 && j < 0) continue;
+                box(x + i * 0.13, 0, z + j * 0.2 + Math.sin(step + i * j) * 0.07, 0.1, 0.26 + hop, 0.1, second);
+            }
+        box(x, 0.24 + hop, z, 0.4, 0.34, 0.62, fur);
+        box(x, 0.24 + hop, z + 0.05, 0.3, 0.1, 0.5, second);
+        box(x, 0.46 + hop, z + 0.42, 0.42, 0.38, 0.34, fur);
+        box(x, 0.48 + hop, z + 0.63, 0.2, 0.14, 0.12, ears == 3 ? 0xFF9A10 : second);
+        for (int i = -1; i <= 1; i += 2) {
+            box(x + i * 0.11, 0.66 + hop, z + 0.6, 0.07, 0.08, 0.02, 0x101014);
+            box(x + i * 0.12, 0.69 + hop, z + 0.615, 0.025, 0.025, 0.01, 0xFFFFFF);
+            if (ears == 0) { box(x + i * 0.14, 0.84 + hop, z + 0.4, 0.12, 0.1, 0.08, fur); box(x + i * 0.15, 0.94 + hop, z + 0.4, 0.06, 0.08, 0.07, second); }
+            if (ears == 1) box(x + i * 0.19, 0.8 + hop, z + 0.4, 0.15, 0.15, 0.08, second);
+            if (ears == 2) box(x + i * 0.1, 0.84 + hop, z + 0.38, 0.09, 0.38, 0.07, fur);
+            if (ears == 3) box(x + i * (0.26 + Math.abs(Math.sin(step)) * 0.1), 0.34 + hop, z, 0.1, 0.22, 0.42, second);
+        }
+        box(x, 0.45 + hop + Math.sin(step) * 0.05, z - 0.42, 0.12, 0.12, 0.3, ears == 3 ? second : fur);
+    }
+
+    private static void pet(Effect e, double t) {
+        human(0, 0, 0, 1, 1, -1);
+        double near = clamp(t / 2.5), move = t < 2.5 ? t * 12 : t * 4;
+        for (int i = 0; i < 4; i++) {
+            double a = i * 1.571 + t * 0.6, r = 4 - near * 2.7;
+            double keep = yaw;
+            Vec3d spot = at(Math.cos(a) * r, 0, Math.sin(a) * r);
+            // Tier schaut zum Spieler
+            Vec3d back = cur.pos;
+            yaw = Math.toDegrees(Math.atan2(spot.x - back.x, back.z - spot.z));
+            animal(0, -r, move + i, e.color, e.color2, e.motion);
+            yaw = keep;
+        }
+        if (t > 2.5) burst(2, (t - 2.5) % 1.5, 8, 0.7, 0.07, 0xFF4070, 0xFFB0C8);
+    }
+
+    private static void circle(Effect e, double t) {
+        double grow = clamp(t), lift = clamp((t - 1) / 2);
+        human(0, lift * 0.7 + Math.sin(t * 2) * 0.08 * lift, 0, 1, 1, t > 2.5 ? e.color : -1);
+        for (int ring = 0; ring < 2; ring++) {
+            int n = 48 - ring * 16;
+            for (int i = 0; i < n; i++) {
+                double a = i * 6.283 / n + t * (ring == 0 ? 1 : -1.5), r = (1.8 - ring * 0.6) * grow;
+                box(Math.cos(a) * r, 0.01, Math.sin(a) * r, 0.12, 0.04, 0.12, ring == 0 ? e.color : e.color2);
+            }
+        }
+        for (int i = 0; i < 8; i++) {
+            double a = i * 0.785 + t * 0.5, h = clamp(t - 0.5 - i * 0.12) * (1 + (e.motion % 3) * 0.5);
+            double x = Math.cos(a) * 1.5, z = Math.sin(a) * 1.5, w = 0.1 + (e.motion % 4) * 0.04;
+            box(x, 0, z, w, h, w, e.color2);
+            double s = 0.22 * clamp(t - 1.5);
+            box(x, h + 0.15 + Math.sin(t * 4 + i) * 0.08, z, s, s, s, e.color);
+        }
+        for (int i = 0; i < 50; i++) {
+            double p = (t * 0.5 + rnd(i)) % 1, a = rnd(i + 1) * 6.283 + t * (e.motion % 5), r = 1.4 * (1 - p * 0.6);
+            double s = 0.07 * (1 - p) * grow;
+            box(Math.cos(a) * r, p * 3, Math.sin(a) * r, s, s, s, mix(e.color, 0xFFFFFF, p));
+        }
+    }
+
+    private static void drop(Effect e, double t) {
+        String[] rows = e.rows.split(",");
+        double fall = Math.min(1, t / 0.9), y = 8 * (1 - fall * fall);
+        double squash = t < 0.8 ? 1 : Math.max(0.12, y / 1.9);
+        if (t > 3) squash = 0.12 + 0.88 * clamp((t - 3) * 2);
+        human(0, 0, 0, 1 + (1 - squash) * 0.4, Math.min(1, squash), -1);
+        double up = clamp((t - 3) / 2) * 7, s = 0.3;
+        for (int r = 0; r < 7; r++) {
+            int bits = Integer.parseInt(rows[r], 16);
+            for (int c = 0; c < 7; c++)
+                if ((bits & (64 >> c)) != 0)
+                    box((c - 3) * s, y + up + 0.25 + (6 - r) * s, 0, s, s, 0.55,
+                            r < 2 ? mix(e.color, 0xFFFFFF, 0.3) : r > 4 ? mix(e.color, 0, 0.3) : e.color);
+        }
+        for (int i = 0; i < 32; i++) {
+            double a = i * 0.196, r = clamp((t - 0.9) * 1.5) * 2.6, w = 0.25 * clamp(2 - t);
+            if (t > 0.9) box(Math.cos(a) * r, 0, Math.sin(a) * r, w, w * 0.6, w, 0xD8C8A8);
+        }
+        burst(0.3, t - 0.9, 50, 3, 0.16, e.color, 0x8A7A68, 0x5A5048);
     }
 
     private static void trex(double t) {

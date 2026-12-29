@@ -26,17 +26,20 @@ public class Skins {
         try {
             for (Property p : player.getGameProfile().properties().get("textures")) {
                 String json = new String(Base64.getDecoder().decode(p.value()));
-                String url = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("textures")
-                        .getAsJsonObject("SKIN").get("url").getAsString();
+                var skin = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("textures")
+                        .getAsJsonObject("SKIN");
+                String url = skin.get("url").getAsString();
+                boolean slim = skin.has("metadata")
+                        && "slim".equals(skin.getAsJsonObject("metadata").get("model").getAsString());
                 HTTP.sendAsync(HttpRequest.newBuilder(URI.create(url.replace("http://", "https://"))).build(),
-                        HttpResponse.BodyHandlers.ofByteArray()).thenAccept(r -> read(id, r.body()));
+                        HttpResponse.BodyHandlers.ofByteArray()).thenAccept(r -> read(id, r.body(), slim));
             }
         } catch (Exception ignored) {}
     }
 
-    private static void read(UUID id, byte[] png) {
+    private static void read(UUID id, byte[] png, boolean slim) {
         try (NativeImage img = NativeImage.read(new ByteArrayInputStream(png))) {
-            int[] out = new int[4096];
+            int[] out = new int[4097];
             for (int y = 0; y < Math.min(64, img.getHeight()); y++)
                 for (int x = 0; x < 64; x++) out[y * 64 + x] = img.getColorArgb(x, y);
             if (img.getHeight() == 32) // alte Skins: linke Glieder = rechte
@@ -45,12 +48,13 @@ public class Skins {
                         out[(48 + y) * 64 + 16 + x] = out[(16 + y) * 64 + x];
                         out[(48 + y) * 64 + 32 + x] = out[(16 + y) * 64 + 40 + x];
                     }
+            out[4096] = slim ? 1 : 0;
             PIXELS.put(id, out);
         } catch (Exception ignored) {}
     }
 
     private static int[] fallback() {
-        int[] s = new int[4096];
+        int[] s = new int[4097];
         for (int y = 0; y < 64; y++)
             for (int x = 0; x < 64; x++) {
                 boolean legs = (y >= 16 && y < 32 && x < 16) || (y >= 48 && x >= 16 && x < 32);
