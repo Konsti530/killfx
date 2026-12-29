@@ -9,7 +9,8 @@ public enum Effect {
     RAINBOW("Regenbogenstatue"), PHOENIX("Phönix"), ANGEL("Engel"), DEMON("Dämonenhände"), SNAKE("Riesenschlange"),
     WHALE("Walsprung"), LASER("Laser"), SWORDS("Schwerterregen"), BALLOONS("Luftballons"), VOLCANO("Vulkan"),
     CAGE("Käfig"), BUTTERFLIES("Schmetterlinge"), CHERRY("Kirschbaum"), MATRIX("Matrix"), PIANO("Klavier"),
-    PORTAL("Portal"), NONE("Aus");
+    PORTAL("Portal"), SPIDER("Riesenspinne"), CROCODILE("Krokodil"), EAGLE("Adlerraub"), FIST("Riesenfaust"), NUKE("Atompilz"),
+    TRAIN("Zugunglück"), SUNBEAM("Sonnenstrahl"), TREASURE("Schatztruhe"), FIREWORKS("Feuerwerk"), NONE("Aus");
 
     public final String label;
     Effect(String label) { this.label = label; }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "killfx",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "name": "Kill Effects",
   "environment": "client",
   "entrypoints": { "client": ["de.killfx.KillFx"] },

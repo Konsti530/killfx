@@ -54,7 +54,8 @@ public class Skins {
         for (int y = 0; y < 64; y++)
             for (int x = 0; x < 64; x++) {
                 boolean legs = (y >= 16 && y < 32 && x < 16) || (y >= 48 && x >= 16 && x < 32);
-                int c = y < 16 ? (x >= 32 ? 0 : y < 10 ? 0xFF4A2F1B : 0xFFD9A07A) : legs ? 0xFF3B3F99 : 0xFF2FA8A8;
+                boolean over = (y >= 32 && y < 48) || (y >= 48 && (x < 16 || x >= 48));
+                int c = over ? 0 : y < 16 ? (x >= 32 ? 0 : y < 10 ? 0xFF4A2F1B : 0xFFD9A07A) : legs ? 0xFF3B3F99 : 0xFF2FA8A8;
                 if (x >= 8 && x < 16 && y >= 10 && y < 16) c = 0xFFD9A07A;
                 if (y == 12 && (x == 10 || x == 13)) c = 0xFF2A2A6A;
                 s[y * 64 + x] = c;
