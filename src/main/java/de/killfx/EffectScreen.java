@@ -3,6 +3,7 @@ package de.killfx;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
 
@@ -17,7 +18,8 @@ public class EffectScreen extends Screen {
     private static final String ANIMALS = " TREX SHARK DRAGON KRAKEN SNAKE WHALE BUTTERFLIES SPIDER CROCODILE EAGLE PHOENIX ";
     private static final String ACTION = " HAMMER ANVIL ROCKET METEOR TORNADO FIRE SHATTER LASER SWORDS VOLCANO PIANO FIST NUKE TRAIN FIREWORKS CONFETTI LIGHTNING ";
     private static int tab, scroll, catScroll;
-    private static boolean picking;
+    private static boolean picking, onlyFavorites;
+    private static String query = "";
 
     public EffectScreen() { super(Text.literal("§6§l✦ KILL EFFECTS ✦")); }
 
@@ -25,6 +27,7 @@ public class EffectScreen extends Screen {
         if (ANIMALS.contains(" " + e.name() + " ")) return 1;
         if (ACTION.contains(" " + e.name() + " ")) return 2;
         if (e.name().startsWith("MIX_")) return 32;
+        if ((e.ordinal() >= Effect.SPORES.ordinal() && e.ordinal() <= Effect.COLLAR.ordinal())) return 8;
         if (e == Effect.TRASH || e == Effect.CARPET || e == Effect.LITTER || e == Effect.GOODBOY) return 8;
         if (e == Effect.TOAST || e == Effect.SANDWORM || e == Effect.BANANA) return 8;
         if (e.name().startsWith("Y")) return 22 + e.name().charAt(1) - '0';
@@ -38,7 +41,12 @@ public class EffectScreen extends Screen {
     }
 
     private static List<Effect> list() {
-        return Arrays.stream(Effect.values()).filter(e -> tab == 0 || e == Effect.NONE || group(e) == tab).toList();
+        String q = query.toLowerCase(Locale.ROOT).trim();
+        return Arrays.stream(Effect.values()).filter(e -> {
+            if (onlyFavorites && !Favorites.SET.contains(e)) return false;
+            if (!q.isEmpty()) return e.label.toLowerCase(Locale.ROOT).contains(q); // Suche über alle Kategorien
+            return onlyFavorites || tab == 0 || e == Effect.NONE || group(e) == tab;
+        }).toList();
     }
 
     private int visible() { return Math.max(1, (height - 102) / 21); }
@@ -65,12 +73,34 @@ public class EffectScreen extends Screen {
         for (int i = scroll * 3; i < Math.min(all.size(), (scroll + visible()) * 3); i++) {
             Effect e = all.get(i);
             String mark = picking ? (Pool.CHOSEN.contains(e) ? "§a[✔] " : "§7[ ] ") : e == KillFx.selected ? "§a§l✔ " : "";
-            button(mark + e.label, left + (i % 3) * 95, 26 + (i / 3 - scroll) * 21, 92, () -> {
+            button(mark + e.label, left + (i % 3) * 95, 26 + (i / 3 - scroll) * 21, 76, () -> {
                 if (!picking) KillFx.select(e);
                 else if (e != Effect.NONE && !Pool.CHOSEN.remove(e)) Pool.CHOSEN.add(e);
                 clearAndInit();
             });
         }
+        for (int i = scroll * 3; i < Math.min(all.size(), (scroll + visible()) * 3); i++) {
+            Effect e = all.get(i);
+            button(Favorites.SET.contains(e) ? "§e★" : "§7☆", left + (i % 3) * 95 + 77, 26 + (i / 3 - scroll) * 21, 15, () -> {
+                Favorites.toggle(e);
+                clearAndInit();
+            });
+        }
+        TextFieldWidget search = new TextFieldWidget(textRenderer, left, 4, 178, 15, Text.literal("Suche"));
+        search.setText(query);
+        search.setPlaceholder(Text.literal("§8Suchen..."));
+        search.setChangedListener(text -> {
+            query = text;
+            scroll = 0;
+            clearAndInit();
+        });
+        addDrawableChild(search);
+        setFocused(search);
+        button(onlyFavorites ? "§e§l★ Favoriten" : "§7☆ Favoriten", left + 184, 4, 98, () -> {
+            onlyFavorites = !onlyFavorites;
+            scroll = 0;
+            clearAndInit();
+        });
         String[] modes = {"§cAus", "§aAlle", "§eAuswahl"};
         button("Zufall: " + modes[Pool.mode], left, height - 68, 140, () -> {
             Pool.mode = (Pool.mode + 1) % 3;
@@ -129,8 +159,6 @@ public class EffectScreen extends Screen {
             int y = 26 + (h - bar) * scroll / maxScroll();
             context.fill(left + 284, y, left + 287, y + bar, 0xFFAAAAAA);
         }
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 9, 0xFFFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal("§8" + all.size() + " Effekte"), left + 250, 10, 0xFFFFFFFF);
         int s = Times.get(KillFx.selected);
         context.drawCenteredTextWithShadow(textRenderer, Text.literal("§f" + KillFx.selected.label + ": §e"
                 + (s == 0 ? "für immer" : s + " s")), left + 93, height - 41, 0xFFFFFFFF);

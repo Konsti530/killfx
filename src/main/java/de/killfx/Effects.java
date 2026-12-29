@@ -46,6 +46,9 @@ public class Effects {
             default -> type.name().startsWith("DROP_") ? "boom" : type.name().startsWith("CIRCLE_") ? "chime" : type.name().startsWith("RAG_") || type.motion >= 0 ? "whoosh" : "chime";
         };
         if (type == Effect.TOAST) own = "bonk";
+        if (type == Effect.PLANE) own = "boom";
+        if (type == Effect.FART) own = "trombone";
+        if (type == Effect.COLLAR) own = "chime";
         if (type == Effect.SANDWORM) own = "roar";
         if (type == Effect.BANANA) own = "boing";
         if (type.name().startsWith("Y9_"))
@@ -811,14 +814,16 @@ public class Effects {
             case DOGBOWL -> dogbowl(t);
             default -> {
                 if (type.name().startsWith("MIX_")) {
-                    Effect[] mains = {Effect.TOAST, Effect.SANDWORM, Effect.BANANA, Effect.TREX, Effect.UFO, Effect.GOLD, Effect.FIST, Effect.SHARK, Effect.DRAGON, Effect.ANGEL};
+                    Effect[] mains = {Effect.TOAST, Effect.SANDWORM, Effect.BANANA, Effect.TREX, Effect.UFO, Effect.GOLD, Effect.FIST, Effect.SHARK, Effect.DRAGON, Effect.ANGEL,
+                            Effect.SPORES, Effect.ROLLBALL, Effect.SUGAR, Effect.HORSE, Effect.BOXED, Effect.CAPTURE, Effect.KENNEL, Effect.LAUGH, Effect.PLANE, Effect.FART};
                     Effect[] auras = {Effect.X3_0, Effect.GOLDRAIN, Effect.CIRCLE_FIRE, Effect.CIRCLE_FROST, Effect.STARFALL, Effect.PETALS, Effect.TORNADO, Effect.CONFETTI, Effect.HEARTS};
                     String[] part = type.name().split("_");
                     draw(mains[Integer.parseInt(part[1])], t);
                     hideHuman = true;
                     draw(auras[Integer.parseInt(part[2])], t);
                     hideHuman = false;
-                } else if (type == Effect.TRASH) trash(t);
+                } else if (type.ordinal() >= Effect.SPORES.ordinal() && type.ordinal() <= Effect.COLLAR.ordinal()) idea(type, t);
+                else if (type == Effect.TRASH) trash(t);
                 else if (type == Effect.CARPET) carpet(t);
                 else if (type == Effect.LITTER) litter(t);
                 else if (type == Effect.GOODBOY) goodboy(t);
@@ -1279,6 +1284,168 @@ public class Effects {
                         double a = i * 0.25 + t * (3 + k * 0.3) + b * 2.1, h = i * 0.05 * grow, r = 0.8 + (k > 5 ? Math.sin(i * 0.3 + t * 2) * 0.3 : 0);
                         box(Math.cos(a) * r, h + (k % 2) * Math.sin(a * 2) * 0.2, Math.sin(a) * r, 0.14, 0.06 + i * 0.002, 0.14, mix(c, c2, i / 50.0));
                     }
+            }
+        }
+    }
+
+    private static void collar(double y, double z) {
+        for (int i = 0; i < 14; i++) box(Math.cos(i * 0.449) * 0.27, y, z + Math.sin(i * 0.449) * 0.18, 0.12, 0.08, 0.12, i % 2 == 0 ? 0xD01830 : 0xA81028);
+        box(0, y - 0.14, z + 0.24, 0.15, 0.14, 0.1, 0xF5C518);
+        box(0, y - 0.14, z + 0.3, 0.09, 0.03, 0.02, 0x503800);
+    }
+
+    private static void ball(double x, double y, double z, double r, double spin, int top, int bottom) {
+        for (int i = -4; i <= 4; i++)
+            for (int j = 0; j < 14; j++) {
+                double lat = i * 0.35, a = j * 0.4488, w = Math.cos(lat) * r;
+                double s = r * 0.34;
+                box(x + Math.cos(a + spin) * w, y + Math.sin(lat) * r - s / 2, z + Math.sin(a + spin) * w, s, s, s,
+                        i == 0 ? 0x18181C : i > 0 ? (j % 7 == 0 ? mix(top, 0xFFFFFF, 0.5) : top) : bottom);
+            }
+    }
+
+    private static void idea(Effect e, double t) {
+        switch (e) {
+            case SPORES -> {
+                double g = clamp((t - 0.5) / 2);
+                human(0, 0, 0, 1, 1, t > 2 ? 0xB8A890 : -1);
+                box(0, 1.6, 0, 0.3 * g, 1.4 * g, 0.3 * g, 0xF0E8D0);
+                for (int l = 0; l < 4; l++) box(0, 1.6 + 1.4 * g + l * 0.2 * g, 0, (2 - l * 0.45) * g, 0.22 * g, (2 - l * 0.45) * g, l % 2 == 0 ? 0xD82828 : 0xC01C20);
+                for (int i = 0; i < 9; i++) box(Math.cos(i * 0.7) * 0.75 * g, 1.6 + 1.62 * g, Math.sin(i * 0.7) * 0.75 * g, 0.24 * g, 0.06, 0.24 * g, 0xFFF8E8);
+                for (int i = 0; i < 70 && t > 2; i++) {
+                    double p = (t * 0.3 + rnd(i)) % 1, a = rnd(i + 1) * 6.283, r = 0.3 + p * 2;
+                    box(Math.cos(a) * r, 3 - p * 2.6, Math.sin(a) * r, 0.07, 0.07, 0.07, i % 2 == 0 ? 0xB0F060 : 0xE8FFA0);
+                }
+            }
+            case ROLLBALL -> {
+                double z = 8 - t * 5.5;
+                human(0, 0, 0, z < 0.5 ? 1.35 : 1, z < 0.5 ? 0.08 : 1, -1);
+                if (t < 3.5) ball(0, 1.2, z, 1.2, t * 4, 0xE83030, 0xF4F4F4);
+                burst(0.3, t - 1.4, 30, 2.5, 0.12, 0xC8B890, 0xFFFFFF);
+            }
+            case SUGAR -> {
+                double tip = clamp((t - 0.7) / 0.8), pile = clamp((t - 1.2) / 2);
+                human(0, 0, 0, 1, 1, -1);
+                double bx = 1.8 - tip * 1.2;
+                box(bx, 3.4, 0, 1.1, 1.5 - tip * 0.3, 0.8, 0xF4F0E8);
+                box(bx, 3.8, 0.41, 0.9, 0.4, 0.03, 0x3070D0);
+                word("ZUCKER", 5.2, 0xFFFFFF);
+                for (int i = 0; i < 90 && tip > 0 && t < 3.5; i++) {
+                    double p = (t * 1.6 + rnd(i)) % 1;
+                    box(rnd(i + 1) * 0.7 - 0.35 + (1 - p) * 0.3, 3.4 * (1 - p), rnd(i + 2) * 0.7 - 0.35, 0.09, 0.09, 0.09, i % 4 == 0 ? 0xD8E8FF : 0xFFFFFF);
+                }
+                for (int l = 0; l < 10; l++) {
+                    double w = (2.4 - l * 0.2) * Math.min(1, pile * 1.5);
+                    if (pile * 11 > l) box(0, l * 0.22, 0, w, 0.22, w, l % 2 == 0 ? 0xFFFFFF : 0xECF0F8);
+                }
+            }
+            case HORSE -> {
+                double buck = t > 1.5 && t < 3 ? Math.abs(Math.sin(t * 8)) * 0.6 : 0, run = clamp((t - 3) / 2) * 9;
+                double fly = Math.max(0, t - 2.4);
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sz = -1; sz <= 1; sz += 2) box(sx * 0.3, sz < 0 ? buck * 1.2 : 0, run + sz * 0.6, 0.22, 0.9, 0.22, 0x5A3418);
+                box(0, 0.85 + buck * 0.6, run, 0.85, 0.75, 1.7, 0x8A5228);
+                for (int i = 0; i < 4; i++) box(0, 1.35 + buck + i * 0.22, run + 0.8 + i * 0.1, 0.4, 0.3, 0.4, 0x8A5228);
+                box(0, 2.15 + buck, run + 1.4, 0.45, 0.4, 0.75, 0x9A6030);
+                for (int i = 0; i < 7; i++) box(0, 1.6 + buck + i * 0.14, run + 0.65 + i * 0.09, 0.12, 0.22, 0.2, 0x2A1808);
+                box(0, 0.8 + buck * 0.6, run - 1, 0.18, 0.7, 0.2, 0x2A1808);
+                if (fly == 0) human(0, 0.95 + buck, run - 0.2, 0.8, 1, -1);
+                else human(0, Math.max(0, 1.6 + fly * 5 - fly * fly * 5), -fly * 3, 0.8, fly > 1.2 ? 0.2 : 1, -1);
+                if (t > 3) word("HIHIII", 3.2, 0xFFF0A0);
+            }
+            case BOXED -> {
+                double shrink = clamp((t - 1.8) / 2.5), w = 1.8 - shrink * 1.4, h = 2.6 - shrink * 2.2;
+                human(0, 0, 0, Math.min(1, w), Math.min(1, h / 2), -1);
+                for (int s = -1; s <= 1; s += 2)
+                    for (int i = 0; i < 4; i++)
+                        for (int j = 0; j < 5; j++) {
+                            if (t * 14 < i + j * 4) continue;
+                            double o = -w / 2 + (i + 0.5) * w / 4;
+                            int c = (i + j) % 2 == 0 ? 0xB8864A : 0xA87438;
+                            if (j != 3 || i == 0 || i == 3) { box(o, j * h / 5, s * w / 2, w / 4.3, h / 5.4, 0.12, c); box(s * w / 2, j * h / 5, o, 0.12, h / 5.4, w / 4.3, c); }
+                        }
+                if (t > 1) box(0, h, 0, w, 0.14, w, 0x8A5A28);
+                burst(0.3, t - 4.3, 60, 2.5, 0.18, 0xB8864A, 0x8A5A28);
+            }
+            case CAPTURE -> {
+                double pull = clamp((t - 1) / 0.7), shake = t > 2.2 && t < 4 ? Math.sin(t * 14) * 0.15 * ((int) (t * 2) % 2) : 0;
+                if (pull < 1) human(0, pull * 0.2, pull * 1.4, 1 - pull, 1, t > 1 ? 0xFF4060 : -1);
+                double fly = clamp(t), y = t < 1.8 ? 1.2 + Math.sin(fly * 3.14) : Math.max(0.45, 1.2 - (t - 1.8) * 3);
+                ball(shake, y, 1.6 + (1 - fly) * 4, 0.45, 0, 0x7030C0, 0xF4F4F4);
+                box(shake, y - 0.1, 1.1 + (1 - fly) * 4, 0.2, 0.2, 0.06, t > 4 ? 0x40FF60 : 0xFFFFFF);
+                burst(0.8, t - 4.1, 40, 1.5, 0.08, 0xFFE860, 0xC060FF);
+            }
+            case KENNEL -> {
+                double go = clamp(t / 2), eat = t > 2 ? Math.abs(Math.sin(t * 6)) * 0.12 : 0, z = 2.5 - go * 2.5;
+                for (int i = -5; i <= 5; i++) {
+                    box(i * 0.24, 0, -1.2, 0.07, 1.5, 0.07, 0x9098A0);
+                    box(-1.2, 0, i * 0.24, 0.07, 1.5, 0.07, 0x9098A0);
+                    box(1.2, 0, i * 0.24, 0.07, 1.5, 0.07, 0x9098A0);
+                }
+                box(0, 1.5, 0, 2.5, 0.1, 2.5, 0x606870);
+                frame(new Vec3d(0, 0.6, z + 0.35), new Vec3d(0, 0.15, -1));
+                human(0, -0.9, 0, 0.75, 1, -1);
+                ry = null;
+                box(0, 0, -0.85, 0.6, 0.18, 0.5, 0x3070D0);
+                for (int i = 0; i < 14; i++) box(rnd(i) * 0.4 - 0.2, 0.18, -0.85 + rnd(i + 3) * 0.3 - 0.15, 0.09, 0.07 + eat * 0.3, 0.09, i % 2 == 0 ? 0x9A6030 : 0x7A4018);
+                if (t > 2.5) word("MIAU", 2 + eat, 0xFFF0A0);
+            }
+            case LAUGH -> {
+                double fall = clamp((t - 3.5) * 2), shake = Math.sin(t * 28) * 0.06 * (1 - fall);
+                frame(new Vec3d(shake, 0.2 * fall, 0.9 * fall), new Vec3d(shake * 2, 1 - fall, -fall));
+                human(0, 0, 0, 1, 1, t > 2 ? 0xFF6050 : -1);
+                ry = null;
+                for (int i = 0; i < 6; i++) if (t > i * 0.5 && t < 4) {
+                    double keep = yaw;
+                    yaw += i * 60;
+                    word(i % 2 == 0 ? "HAHA" : "HIHI", 1.6 + (t * 0.8 + i * 0.4) % 2, 0xFFE040);
+                    yaw = keep;
+                }
+                for (int i = 0; i < 24 && t < 3.5; i++) {
+                    double p = (t * 1.5 + rnd(i)) % 1, s = i % 2 == 0 ? 1 : -1;
+                    box(s * (0.2 + p), 1.65 + Math.sin(p * 3.14) * 0.4, 0.3, 0.07, 0.1, 0.07, 0x60B0FF);
+                }
+            }
+            case PLANE -> {
+                double x = -14 + t * 9, y = Math.max(1, 1 + (1.55 - t) * 3);
+                if (t < 1.55) {
+                    human(0, 0, 0, 1, 1, -1);
+                    for (int i = 0; i < 12; i++) box(x - 1.6 + i * 0.3, y, 0, 0.32, 0.6, 0.6, i % 3 == 0 ? 0xD8DEE8 : 0xF4F6FA);
+                    box(x, y + 0.2, 0, 0.8, 0.12, 4.2, 0x3878D0);
+                    box(x - 1.5, y + 0.5, 0, 0.45, 0.8, 0.12, 0xE03030);
+                    box(x - 1.5, y + 0.4, 0, 0.4, 0.1, 1.5, 0x3878D0);
+                    box(x + 1.9, y + 0.05, 0, 0.1, 0.5, 0.9, 0x303848);
+                }
+                burst(1, t - 1.55, 110, 4, 0.2, 0xF4F6FA, 0x3878D0, 0xFF7A18, 0xFFE040, 0x555555);
+            }
+            case FART -> {
+                double f = Math.max(0, t - 1.2);
+                if (f < 2.5) human(0, f * 7 - f * f, f * 14, 1, 1, t > 1 ? 0x90C040 : -1);
+                for (int i = 0; i < 50 && f > 0; i++) {
+                    double g = clamp(f * 1.5), s = (0.2 + rnd(i) * 0.35) * g * clamp(5 - t);
+                    box((rnd(i + 1) - 0.5) * 2.5 * g, 0.2 + rnd(i + 2) * 1.8 * g + f * 0.15, -(rnd(i + 3) * 1.6 * g), s, s, s, i % 3 == 0 ? 0xC0D050 : i % 3 == 1 ? 0x80A030 : 0xA8C040);
+                }
+                if (t > 1.2 && t < 3.5) word("PFFFT", 2.8, 0xC0FF40);
+            }
+            case WINDOW -> {
+                double melt = clamp((t - 0.8) / 1.5), build = clamp((t - 2.5) / 1.5);
+                if (melt < 1) human(0, 0, 0, 1 + melt * 0.5, 1 - melt * 0.92, 0xA8E8FF);
+                box(0, 0, 0, 0.5 + melt * 1.5 * (1 - build), 0.06, 0.5 + melt * 1.5 * (1 - build), 0x90D8F8);
+                for (int i = 0; i < 8; i++)
+                    for (int j = 0; j < 10; j++) {
+                        if (build * 80 <= j * 8 + i) continue;
+                        double x = (i - 3.5) * 0.24, y = 0.2 + j * 0.24;
+                        boolean bar = i == 0 || i == 7 || j == 0 || j == 9 || j == 5;
+                        box(x, y, 0, bar ? 0.24 : 0.22, bar ? 0.24 : 0.22, bar ? 0.16 : 0.05,
+                                bar ? 0x8A5A30 : (i + j + (int) (t * 4)) % 7 == 0 ? 0xFFFFFF : mix(0x90D8F8, 0x5098D0, j / 10.0));
+                    }
+            }
+            default -> { // Halsband anlegen
+                double on = clamp((t - 0.8) / 1.5);
+                human(0, 0, 0, 1, 1, -1);
+                collar(1.38 + (1 - on) * 1.3, 0);
+                if (t < 2.5) for (int s = -1; s <= 1; s += 2) box(s * 0.38, 1.3 + (1 - on) * 1.3, 0.15, 0.2, 0.2, 0.25, 0xE0A87E);
+                if (t > 2.5) word("KLING", 2.4 + Math.sin(t * 8) * 0.05, 0xFFE860);
             }
         }
     }
