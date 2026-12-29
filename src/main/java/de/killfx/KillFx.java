@@ -82,6 +82,15 @@ public class KillFx implements ClientModInitializer {
         });
     }
 
+    private boolean recent(UUID id) {
+        Long last = hits.get(id);
+        return last != null && ticks - last <= 40;
+    }
+
+    private boolean nearTrap(Vec3d pos) {
+        return trapPos != null && ticks - trapTime < 200 && pos.distanceTo(trapPos) < 10;
+    }
+
     private void trap(Vec3d pos) {
         trapPos = pos;
         trapTime = ticks;
@@ -126,24 +135,38 @@ public class KillFx implements ClientModInitializer {
         if (ticks % 100 == 0) Share.update(client);
         ticks++;
         if (client.world == null || client.player == null || client.isPaused()) return;
+        Set<UUID> present = new HashSet<>();
         for (PlayerEntity p : client.world.getPlayers()) {
             UUID id = p.getUuid();
-            if (p == client.player) {
-                SEEN.put(id, new Seen(p.getName().getString(), p.getEntityPos(), p.getYaw(), ticks));
-                continue;
-            }
+            present.add(id);
+            Skins.load(p);
+            Seen before = SEEN.put(id, new Seen(p.getName().getString(), p.getEntityPos(), p.getYaw(), ticks));
+            if (p == client.player) continue;
             DamageSource source = p.getRecentDamageSource();
             if (source != null && p.hurtTime > 0) {
                 if (source.getAttacker() == client.player) hits.put(id, ticks);
                 else if (source.getAttacker() instanceof PlayerEntity) hits.remove(id);
-                else if (source.isIn(DamageTypeTags.IS_EXPLOSION) && trapPos != null
-                        && ticks - trapTime < 200 && p.getEntityPos().distanceTo(trapPos) < 10)
+                else if (source.isIn(DamageTypeTags.IS_EXPLOSION) && nearTrap(p.getEntityPos()))
                     hits.put(id, ticks);
             }
-            SEEN.put(id, new Seen(p.getName().getString(), p.getEntityPos(), p.getYaw(), ticks));
+            // sofort wegteleportiert (Respawn) oder Zuschauer
+            if (before != null && recent(id) && (p.isSpectator() || before.pos().distanceTo(p.getEntityPos()) > 16)) {
+                SEEN.put(id, before = new Seen(before.name(), before.pos(), before.yaw(), ticks));
+                pending.putIfAbsent(id, ticks + 3);
+            }
             if (!p.isDead()) dead.remove(id);
-            else if (dead.add(id)) pending.putIfAbsent(id, ticks + 5);
+            else if (dead.add(id)) pending.putIfAbsent(id, ticks + 3);
         }
+        // direkt nach dem Treffer verschwunden (z. B. Bot verlässt beim Tod)
+        SEEN.forEach((id, s) -> {
+            if (present.contains(id) || s.time() != ticks - 1) return;
+            boolean trapped = nearTrap(s.pos());
+            if (recent(id) || trapped) {
+                if (trapped) hits.put(id, ticks);
+                pending.putIfAbsent(id, ticks + 3);
+            }
+            dead.remove(id);
+        });
         // kurz warten, damit die Todesnachricht ankommen kann
         for (Iterator<Map.Entry<UUID, Long>> it = pending.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<UUID, Long> e = it.next();
@@ -161,7 +184,7 @@ public class KillFx implements ClientModInitializer {
         Seen s = SEEN.get(victim);
         if (s == null || ticks - s.time() > 40 || ticks - PLAYED.getOrDefault(victim, -100L) < 40) return false;
         PLAYED.put(victim, ticks);
-        Effects.play(effect, client.world, s.pos(), s.yaw());
+        Effects.play(effect, client.world, s.pos(), s.yaw(), victim);
         return true;
     }
 

@@ -44,7 +44,7 @@ public class Share {
         final String from = wanted;
         listener = HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofLines())
                 .thenAccept(r -> r.body().forEach(line -> receive(client, from, line)));
-        }
+    }
 
     public static void send(UUID killer, UUID victim, Effect effect) {
         if (topic == null || effect == Effect.NONE) return;
