@@ -33,7 +33,7 @@ public class Effects {
 
     public static void play(Effect type, ClientWorld world, Vec3d pos, float yaw, UUID victim) {
         if (type == Effect.NONE) return;
-        if (ACTIVE.size() >= 25) ACTIVE.remove(0);
+        while (ACTIVE.size() >= Config.get(1)) ACTIVE.remove(0);
         ACTIVE.add(new Active(type, pos, yaw, System.currentTimeMillis(), Skins.get(victim)));
         String own = switch (type) {
             case TREX, DRAGON, CROCODILE -> "roar";
@@ -45,17 +45,25 @@ public class Effects {
             case DOGBOWL -> "crunch";
             default -> type.name().startsWith("DROP_") ? "boom" : type.name().startsWith("CIRCLE_") ? "chime" : type.name().startsWith("RAG_") || type.motion >= 0 ? "whoosh" : "chime";
         };
+        if (type == Effect.TOAST) own = "bonk";
+        if (type == Effect.SANDWORM) own = "roar";
+        if (type == Effect.BANANA) own = "boing";
+        if (type.name().startsWith("Y9_"))
+            own = new String[]{"airhorn", "trombone", "fanfare", "arcade", "drumroll", "boing", "bonk", "tada", "suspense"}[type.motion];
         SoundEvent sound = type == Effect.ANVIL || type == Effect.HAMMER
                 ? SoundEvents.BLOCK_ANVIL_LAND : SoundEvent.of(Identifier.of("killfx", own));
-        world.playSoundClient(pos.x, pos.y, pos.z, sound, SoundCategory.PLAYERS, 1f, 1f, false);
+        world.playSoundClient(pos.x, pos.y, pos.z, sound, SoundCategory.PLAYERS, Config.get(4) / 100f, 1f, false);
     }
 
     private static final Identifier WHITE = Identifier.of("killfx", "textures/white.png");
     private static WorldRenderContext ctx;
     private static Vec3d camera, ro, rx, ry, rz;
     private static double yaw;
+    private static int detail;
     private static int worldLight;
     private static boolean skinPass;
+    private static double dissolve, drift;
+    private static int dust;
 
     private static void render(WorldRenderContext context) {
         ctx = context;
@@ -65,6 +73,10 @@ public class Effects {
         for (Active a : ACTIVE) {
             cur = a;
             yaw = a.yaw;
+            dissolve = 0;
+            double far = camera.distanceTo(a.pos);
+            if (far > Config.get(0)) continue;
+            detail = Math.max(1, (far < 10 ? 10 : far < 24 ? 5 : 2) * Config.get(2) / 3);
             var world = MinecraftClient.getInstance().world;
             worldLight = world == null ? 0xF000F0
                     : WorldRenderer.getLightmapCoordinates(world, BlockPos.ofFloored(a.pos.add(0, 1, 0)));
@@ -105,9 +117,9 @@ public class Effects {
 
     private static void quad(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int color) {
         VertexConsumer buffer = ctx.consumers().getBuffer(alpha >= 255
-                ? RenderLayers.entitySolid(WHITE) : RenderLayers.entityTranslucent(WHITE));
+                ? RenderLayers.entityCutoutNoCull(WHITE) : RenderLayers.entityTranslucent(WHITE));
         MatrixStack.Entry entry = ctx.matrices().peek();
-        for (Vec3d p : new Vec3d[]{a, b, c, d, d, c, b, a})
+        for (Vec3d p : new Vec3d[]{a, b, c, d})
             buffer.vertex(entry, (float) (p.x - camera.x), (float) (p.y - camera.y), (float) (p.z - camera.z))
                     .color(color).texture(0.5f, 0.5f).overlay(OverlayTexture.DEFAULT_UV)
                     .light(skinPass || !glows() ? worldLight : 0xF000F0).normal(entry, 0, 1, 0);
@@ -135,16 +147,22 @@ public class Effects {
     }
 
     private static void face(Vec3d a, Vec3d b, Vec3d c, Vec3d d, int rgb, double light) {
-        int n = (int) Math.max(1, Math.min(10, a.distanceTo(b) / 0.125));
-        int m = (int) Math.max(1, Math.min(10, a.distanceTo(d) / 0.125));
+        int n = (int) Math.max(1, Math.min(detail, a.distanceTo(b) / 0.125));
+        int m = (int) Math.max(1, Math.min(detail, a.distanceTo(d) / 0.125));
         for (int u = 0; u < n; u++)
             for (int v = 0; v < m; v++) {
                 double u0 = (double) u / n, u1 = (u + 1.0) / n, v0 = (double) v / m, v1 = (v + 1.0) / m;
-                double noise = 0.87 + 0.08 * rnd(u * 7 + v * 13 + (rgb & 1023)) + 0.05 * rnd(u / 2 * 31 + v / 2 * 17) + 0.04 * v / m;
-                if (n > 2 && m > 2 && (u == 0 || v == 0 || u == n - 1 || v == m - 1)) noise *= 0.86;
+                double grain = rnd(u * 7 + v * 13 + (rgb & 1023)), patch = rnd(u / 2 * 31 + v / 2 * 17 + (rgb >> 8 & 511));
+                double shine = m > 1 ? (double) v / (m - 1) : 0.5;
+                int tone = grain > 0.5 ? mix(rgb, 0xFFF2C0, (grain - 0.5) * 0.25) : mix(rgb, 0x201040, (0.5 - grain) * 0.3);
+                double noise = 0.8 + 0.09 * patch + 0.16 * shine;
+                if (n > 2 && m > 2) {
+                    if (u == 0 || v == 0) noise *= 0.82;
+                    else if (u == n - 1 || v == m - 1) tone = mix(tone, 0xFFFFFF, 0.14);
+                }
                 quad(a.lerp(b, u0).lerp(d.lerp(c, u0), v0), a.lerp(b, u1).lerp(d.lerp(c, u1), v0),
                         a.lerp(b, u1).lerp(d.lerp(c, u1), v1), a.lerp(b, u0).lerp(d.lerp(c, u0), v1),
-                        shade(rgb, light * noise));
+                        shade(tone, Math.min(1, light * noise)));
             }
     }
 
@@ -193,6 +211,8 @@ public class Effects {
             for (int c = 0; c < w; c++) {
                 double a = x0 + c * pw, e = z0 + r * pd;
                 pixel(u + d + c, v + r, 1.0, a, y1, e, a + pw, y1, e, a + pw, y1, e + pd, a, y1, e + pd);
+                double low = y - g;
+                pixel(u + d + w + c, v + r, 0.5, a, low, e, a + pw, low, e, a + pw, low, e + pd, a, low, e + pd);
             }
     }
 
@@ -201,6 +221,17 @@ public class Effects {
         int argb = cur.skin[v * 64 + u];
         if (overlay && (argb >>> 24) < 128) return;
         int rgb = argb & 0xFFFFFF;
+        if (dissolve > 0) {
+            double seed = rnd((int) (ax * 97 + ay * 131 + az * 57) + u * 7 + v * 13), gone = dissolve * 1.6 - seed;
+            if (gone > 0) {
+                if (gone > 0.6) return;
+                double mx = Math.cos(seed * 40) * gone, mz = Math.sin(seed * 40) * gone, up = gone * gone * 4 * drift;
+                ax += mx; bx += mx; cx += mx; dx += mx;
+                az += mz; bz += mz; cz += mz; dz += mz;
+                ay += up; by += up; cy += up; dy += up;
+                rgb = mix(rgb, dust, Math.min(1, gone * 3));
+            }
+        }
         double edge = pour * 35 * py - rnd(u * 31 + v * 7) * 3 * py, h = ay - baseY;
         if (tint >= 0 && h <= edge) {
             double lum = (((rgb >> 16) & 255) * 0.3 + ((rgb >> 8) & 255) * 0.6 + (rgb & 255) * 0.1) / 255.0;
@@ -286,7 +317,7 @@ public class Effects {
     private static void burst(double y, double t, int n, double speed, double size, int... colors) {
         if (t < 0) return;
         var me = net.minecraft.client.MinecraftClient.getInstance().player;
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < n * Config.get(3) / 100; i++) {
             double ang = rnd(i) * 6.283, v = speed * (0.3 + rnd(i + 99)), up = rnd(i + 7) * 2 * speed;
             double land = (up + Math.sqrt(up * up + 16 * Math.max(0, y))) / 8, tc = Math.min(t, land);
             double x = Math.cos(ang) * v * tc, z = Math.sin(ang) * v * tc;
@@ -740,7 +771,12 @@ public class Effects {
             case CATBED -> catbed(t);
             case DOGBOWL -> dogbowl(t);
             default -> {
-                if (type.name().startsWith("PET_")) pet(type, t);
+                if (type == Effect.TOAST) toast(t);
+                else if (type == Effect.SANDWORM) sandworm(t);
+                else if (type == Effect.BANANA) banana(t);
+                else if (type.name().startsWith("Y")) show(type.name().charAt(1) - '0', type, t);
+                else if (type.name().startsWith("X")) family(type.name().charAt(1) - '0', type, t);
+                else if (type.name().startsWith("PET_")) pet(type, t);
                 else if (type.name().startsWith("CIRCLE_")) circle(type, t);
                 else if (type.name().startsWith("DROP_")) drop(type, t);
                 else if (type.name().startsWith("RAG_")) ragdoll(t, type.ordinal() - Effect.RAG_FALL.ordinal());
@@ -795,6 +831,7 @@ public class Effects {
         }
         while (d.steps < Math.min(t, 8) * 60) {
             d.steps++;
+            push(d, kind, d.steps * dt);
             for (int i = 0; i < 7; i++) {
                 Vec3d now = d.p[i], next = now.add(now.subtract(d.old[i]).multiply(0.995)).add(0, -k[5] * dt * dt, 0);
                 d.old[i] = now;
@@ -827,6 +864,70 @@ public class Effects {
         bone(d.p[5], d.p[2], 4, 12, 4, 0, 16, 0, 32);
         bone(d.p[6], d.p[2], 4, 12, 4, 16, 48, 0, 48);
         ry = null;
+        ragProps(d, kind, t);
+    }
+
+    /** Eigene Kräfte pro Ragdoll; "old" verschieben ändert die Geschwindigkeit. */
+    private static void push(Doll d, int kind, double s) {
+        for (int i = 0; i < 7; i++) {
+            Vec3d p = d.p[i], f = Vec3d.ZERO;
+            if (kind == 1 && s > 0.7 && s < 0.75 && i < 3) f = new Vec3d(0, 0.02, -0.09);
+            if (kind == 2 && s < 3 && i == 0) f = new Vec3d(Math.sin(s * 3) * 0.001, 0.014, 0);
+            if (kind == 3 && s < 3.5) f = new Vec3d(-p.z * 0.004 - p.x * 0.002, p.y < 2.5 ? 0.0045 : 0, p.x * 0.004 - p.z * 0.002);
+            if (kind == 4 && s > 0.6 && s < 0.66 && i > 4) f = new Vec3d(0, 0.05, 0.08);
+            if (kind == 8 && s < 4) {
+                Vec3d goal = POSE[i].add(Math.sin(s * 5 + i) * 0.25, 0.3 + Math.abs(Math.sin(s * 5 + i * 2)) * (i > 2 ? 0.5 : 0.1), 0);
+                if (i == 0 || i > 2) f = goal.subtract(p).multiply(0.006);
+            }
+            d.old[i] = d.old[i].subtract(f);
+        }
+    }
+
+    private static void ragProps(Doll d, int kind, double t) {
+        Vec3d head = d.p[0];
+        if (kind == 1 && t < 1.4) {
+            double z = t < 0.7 ? 3 - t * 4 : (t - 0.7) * 4;
+            box(0, 0.95, z, 0.7, 0.6, 0.6, 0xD01828);
+            box(0.3, 1.05, z - 0.1, 0.25, 0.3, 0.4, 0xB01020);
+            box(0, 1.05, z + 0.45, 0.4, 0.4, 0.3, 0xF4F4F0);
+        }
+        if (kind == 2) {
+            if (t < 3) {
+                box(head.x, head.y + 0.4, head.z, 0.03, 0.9, 0.03, 0xEEEEEE);
+                box(head.x, head.y + 1.3, head.z, 0.9, 1.1, 0.9, 0xF03050);
+                box(head.x - 0.2, head.y + 1.9, head.z + 0.46, 0.18, 0.3, 0.02, 0xFFC0C8);
+            } else burst(head.y + 1.5, t - 3, 40, 1.5, 0.1, 0xF03050, 0xFFC0C8);
+        }
+        if (kind == 3 && t < 4)
+            for (int i = 0; i < 40; i++) {
+                double h = i * 0.08, a = i * 0.8 + t * 10, r = 0.5 + h * 0.3;
+                box(Math.cos(a) * r, h, Math.sin(a) * r, 0.2, 0.08, 0.2, i % 2 == 0 ? 0xD8E0E8 : 0x9098A8);
+            }
+        if (kind == 4) {
+            double z = 0.1 - clamp(t - 0.6) * 3;
+            box(0, 0, z, 0.45, 0.07, 0.15, 0xFFE030);
+            box(0.2, 0, z + 0.14, 0.12, 0.06, 0.25, 0xF0C818);
+            box(-0.2, 0, z - 0.14, 0.12, 0.06, 0.25, 0xF0C818);
+        }
+        if (kind == 5) {
+            double swing = clamp(t * 4);
+            box(0, 0, 0.9, 1, 0.4, 0.5, 0x6A4420);
+            for (int i = 0; i < 10; i++) box(0, 0.3 + i * 0.18 * swing, 0.9 - i * 0.18 * (1 - swing), 0.18, 0.2, 0.18, 0x9A6B38);
+        }
+        if (kind == 6 && t < 2) {
+            double y = Math.max(0.25, 5 - t * 14) + clamp(t - 1) * 5;
+            for (int i = -3; i <= 3; i++) {
+                box(i * 0.28, y, 0, 0.07, 0.08, 1.9, 0x30B050);
+                box(0, y, i * 0.28, 1.9, 0.08, 0.07, 0x30B050);
+            }
+            box(0, y, -2, 0.18, 0.12, 2.2, 0xE0C030);
+        }
+        if (kind == 8 && t < 4)
+            for (int i : new int[]{0, 3, 4, 5, 6}) box(d.p[i].x, d.p[i].y, d.p[i].z, 0.02, 4.5 - d.p[i].y, 0.02, 0xF0F0F0);
+        if (kind == 8 && t < 4) {
+            box(0, 4.5, 0, 1.3, 0.12, 0.15, 0x8B5A2B);
+            box(0, 4.5, 0, 0.15, 0.12, 0.9, 0x8B5A2B);
+        }
     }
 
     private static void bone(Vec3d from, Vec3d to, int w, int h, int d, int u, int v, int ou, int ov) {
@@ -1029,6 +1130,296 @@ public class Effects {
             if (t > 0.9) box(Math.cos(a) * r, 0, Math.sin(a) * r, w, w * 0.6, w, 0xD8C8A8);
         }
         burst(0.3, t - 0.9, 50, 3, 0.16, e.color, 0x8A7A68, 0x5A5048);
+    }
+
+    /** 10 neue Animationen, je 9 Varianten (k). */
+    private static void family(int f, Effect e, double t) {
+        int k = e.motion, c = e.color, c2 = e.color2;
+        double grow = clamp(t / 1.5);
+        if (f == 7) { // Auflösen: die Skin-Pixel selbst zerfallen
+            dissolve = clamp((t - 0.8) / 4);
+            drift = k % 3 == 0 ? 1 : k % 3 == 1 ? -0.3 : 0.2;
+            dust = c;
+        }
+        human(0, f == 2 ? clamp(t / 2) * 0.8 : 0, 0, 1, 1, f == 6 || f == 7 || t < 2 ? -1 : c);
+        dissolve = 0;
+        switch (f) {
+            case 0 -> { // Brunnen
+                int jets = 3 + k % 4;
+                for (int j = 0; j < jets; j++)
+                    for (int i = 0; i < 18; i++) {
+                        double p = (t * 0.8 + i / 18.0) % 1, a = j * 6.283 / jets + (k > 4 ? t : 0), r = 1.6 - p * (k % 2 == 0 ? 1.5 : -0.6);
+                        double s = (0.2 - p * 0.1) * grow;
+                        box(Math.cos(a) * r, Math.sin(p * 3.14) * (1.5 + k * 0.2), Math.sin(a) * r, s, s, s, mix(c, c2, p));
+                    }
+            }
+            case 1 -> { // Kristalle brechen aus dem Boden
+                for (int i = 0; i < 8 + k; i++) {
+                    double a = i * 2.4, r = 0.55 + rnd(i + k) * 1.1, h = (0.5 + rnd(i * 3 + k) * 1.6) * clamp(t * 2 - i * 0.15);
+                    double x = Math.cos(a) * r, z = Math.sin(a) * r;
+                    for (int n = 0; n < 4; n++) box(x + n * 0.03 * Math.cos(a), h * n / 4, z + n * 0.03 * Math.sin(a), 0.3 - n * 0.065, h / 4, 0.3 - n * 0.065, mix(c, c2, n / 3.0));
+                }
+            }
+            case 2 -> { // Planeten
+                for (int i = 0; i < 2 + k % 4; i++) {
+                    double a = t * (2.2 - i * 0.3) + i * 2, r = 1 + i * 0.35, s = (0.3 + rnd(i + k) * 0.2) * grow;
+                    double x = Math.cos(a) * r, z = Math.sin(a) * r, y = 1.3 + Math.sin(a) * (k - 4) * 0.12;
+                    box(x, y, z, s, s, s, i % 2 == 0 ? c : c2);
+                    box(x, y + s * 0.3, z, s * 1.25, s * 0.4, s * 0.7, i % 2 == 0 ? c : c2);
+                    for (int n = 1; n < 8; n++) box(Math.cos(a - n * 0.16) * r, y + s / 2, Math.sin(a - n * 0.16) * r, 0.07, 0.07, 0.07, mix(c2, 0xFFFFFF, n / 8.0));
+                }
+            }
+            case 3 -> { // Schockwellen
+                for (int w = 0; w < 1 + k % 3; w++) {
+                    double p = t - w * 0.5, r = p * (2 + k * 0.2);
+                    if (p < 0 || p > 1.8) continue;
+                    for (int i = 0; i < 44; i++) {
+                        double a = i * 6.283 / 44, s = 0.28 * (1 - p / 1.8);
+                        box(Math.cos(a) * r, k > 5 ? 1 + Math.sin(a * 4) * 0.4 : 0, Math.sin(a) * r, s, s * (1 + k % 2 * 3), s, w % 2 == 0 ? c : c2);
+                    }
+                }
+                burst(1, t - 0.2, 30 + k * 4, 2.5, 0.12, c, c2, 0xFFFFFF);
+            }
+            case 4 -> { // Pflanzen ranken hoch
+                for (int v = 0; v < 2 + k % 3; v++)
+                    for (int i = 0; i < 30 * grow; i++) {
+                        double a = i * 0.4 + v * 6.283 / (2 + k % 3), h = i * 0.07, r = 0.55 - (k > 4 ? i * 0.006 : 0);
+                        box(Math.cos(a) * r, h, Math.sin(a) * r, 0.1, 0.12, 0.1, mix(0x1E6A20, 0x60C840, rnd(i)));
+                        if (i % 5 == k % 5) {
+                            double s = 0.12 + 0.1 * clamp(t - 1.5);
+                            box(Math.cos(a) * (r + 0.14), h, Math.sin(a) * (r + 0.14), s, s, s, c);
+                            box(Math.cos(a) * (r + 0.24), h + 0.04, Math.sin(a) * (r + 0.24), s * 0.4, s * 0.4, s * 0.4, c2);
+                        }
+                    }
+                burst(2.5, t - 2.5, 40, 1.2, 0.09, c, c2);
+            }
+            case 5 -> { // Strahlen aus dem Himmel
+                for (int b = 0; b < 1 + k % 5; b++) {
+                    double a = b * 6.283 / (1 + k % 5) + t * (k > 4 ? 2 : 0.4), r = k % 5 == 0 ? 0 : 1.4 - clamp(t - 2) * 1.4;
+                    double w = Math.min(clamp(t * 2 - b * 0.3), clamp(5 - t)) * (k % 5 == 0 ? 0.9 : 0.25);
+                    double x = Math.cos(a) * r, z = Math.sin(a) * r;
+                    box(x, 0, z, w * 0.45, 9, w * 0.45, mix(c, 0xFFFFFF, 0.7));
+                    for (int i = 0; i < 12; i++) box(x, (i * 0.75 + t * 3) % 9, z, w, 0.18, w, i % 2 == 0 ? c : c2);
+                }
+            }
+            case 6 -> { // Mauern bauen sich auf und zerfallen
+                int layers = 3 + k % 3;
+                if (t < 3.5)
+                    for (int i = 0; i < 16 * layers; i++) {
+                        double a = (i % 16) * 0.3927 + (i / 16) * (k > 4 ? 0.2 : 0), drop = clamp(t * 2.5 - i * 0.03);
+                        box(Math.cos(a) * 1.1, (i / 16) * 0.4 + (1 - drop) * 5, Math.sin(a) * 1.1, 0.4, 0.38, 0.4, mix(c, c2, rnd(i + k)));
+                    }
+                burst(1, t - 3.5, 90, 2.5, 0.25, c, c2);
+            }
+            case 7 -> burst(1.2, t - 2, 25, 1, 0.06, c, c2);
+            case 8 -> { // Geschosse von allen Seiten
+                for (int i = 0; i < 10 + k; i++) {
+                    double p = clamp(t * 1.3 - i * 0.18), a = i * 2.4, r = 6 * (1 - p) + 0.35, h = 0.4 + rnd(i) * 1.3 + (k % 3 == 0 ? (1 - p) * 4 : 0);
+                    if (t * 1.3 < i * 0.18) continue;
+                    double x = Math.cos(a) * r, z = Math.sin(a) * r, s = 0.14 + (k % 4) * 0.04;
+                    box(x, h, z, s, s, s, c);
+                    for (int n = 1; n < 4 && p < 1; n++) box(x * (1 + n * 0.09), h, z * (1 + n * 0.09), s - n * 0.03, s - n * 0.03, s - n * 0.03, c2);
+                }
+                burst(1, t - 2.5, 40, 2, 0.1, c, c2);
+            }
+            default -> { // Bänder
+                for (int b = 0; b < 1 + k % 3; b++)
+                    for (int i = 0; i < 50; i++) {
+                        double a = i * 0.25 + t * (3 + k * 0.3) + b * 2.1, h = i * 0.05 * grow, r = 0.8 + (k > 5 ? Math.sin(i * 0.3 + t * 2) * 0.3 : 0);
+                        box(Math.cos(a) * r, h + (k % 2) * Math.sin(a * 2) * 0.2, Math.sin(a) * r, 0.14, 0.06 + i * 0.002, 0.14, mix(c, c2, i / 50.0));
+                    }
+            }
+        }
+    }
+
+    private static void toast(double t) {
+        double fall = Math.min(1, t / 0.8), y = 8 * (1 - fall * fall), up = clamp((t - 3.5) / 1.5) * 8;
+        double flat = t < 0.6 ? 1 : t < 3.5 ? Math.max(0.08, y / 1.9) : 0.08 + 0.92 * clamp((t - 4) * 2);
+        human(0, 0, 0, 1 + (1 - flat) * 0.4, Math.min(1, flat), -1);
+        double b = y + 0.18 + up;
+        box(0, b, 0, 2, 0.45, 1.9, 0xF2CE80);
+        for (int s = -1; s <= 1; s += 2) {
+            box(s * 1.04, b - 0.02, 0, 0.12, 0.5, 1.95, 0x9A5A20);
+            box(0, b - 0.02, s * 0.99, 2.15, 0.5, 0.12, 0x8A4A18);
+            box(s * 0.35, b + 0.45, 0.2, 0.18, 0.04, 0.24, 0x2A1808);
+            box(s * 0.36, b + 0.5, 0.22, 0.06, 0.02, 0.08, 0xFFFFFF);
+        }
+        box(0, b + 0.45, -0.35, 0.6, 0.04, 0.14, 0x5A2A10);
+        for (int i = 0; i < 40; i++) box(rnd(i) * 1.7 - 0.85, b + 0.44, rnd(i + 3) * 1.6 - 0.8, 0.11, 0.03, 0.11, i % 2 == 0 ? 0xD89C48 : 0xFFE0A0);
+        box(0.3, b + 0.47, 0.5, 0.5, 0.12, 0.35, 0xFFF080);
+        burst(0.3, t - 0.8, 60, 3, 0.11, 0xF2CE80, 0x9A5A20, 0xD89C48);
+    }
+
+    private static void sandworm(double t) {
+        double rise = clamp((t - 1) / 1.2), dive = clamp((t - 3.6) / 1.8), h = 5 * rise * (1 - dive);
+        for (int i = 0; i < 90; i++) { // bebender Sand
+            double a = rnd(i) * 6.283, r = rnd(i + 1) * 3, shake = t < 1.6 ? Math.abs(Math.sin(t * 25 + i)) * 0.12 : 0;
+            box(Math.cos(a) * r, shake, Math.sin(a) * r, 0.35, 0.05 + rnd(i + 2) * 0.08, 0.35, i % 3 == 0 ? 0xC8A060 : 0xE0BC78);
+        }
+        if (t < 2.3) human(0, rise * 2.5, 0, 1, 1, -1);
+        double mouth = 1.5 - 0.9 * clamp((t - 2.2) * 2);
+        for (int ring = 0; ring < h / 0.35; ring++) {
+            double y = ring * 0.35, r = 1.25 + Math.sin(ring * 0.8) * 0.08, sway = Math.sin(t * 2 + ring * 0.2) * ring * 0.012;
+            for (int i = 0; i < 16; i++) {
+                double a = i * 0.3927;
+                box(sway + Math.cos(a) * r, y, Math.sin(a) * r, 0.5, 0.33, 0.5, ring % 3 == 0 ? 0x7A5230 : mix(0xA87848, 0xC89868, rnd(i + ring * 16)));
+            }
+        }
+        if (h > 0.5)
+            for (int i = 0; i < 16; i++) {
+                double a = i * 0.3927, sway = Math.sin(t * 2 + h * 0.57) * h * 0.034;
+                for (int n = 0; n < 4; n++)
+                    box(sway + Math.cos(a) * (mouth - n * 0.13), h + n * 0.3 * (mouth - 0.4), Math.sin(a) * (mouth - n * 0.13), 0.4 - n * 0.09, 0.35, 0.4 - n * 0.09, n < 2 ? 0x8A5A38 : 0x6A2820);
+                box(sway + Math.cos(a) * (mouth - 0.45), h + 0.1, Math.sin(a) * (mouth - 0.45), 0.09, 0.5, 0.09, 0xF4EAD0);
+            }
+        burst(0.3, t - 1, 80, 3, 0.18, 0xE0BC78, 0xC8A060);
+        burst(0.3, t - 4.6, 60, 2, 0.16, 0xE0BC78, 0xC8A060);
+    }
+
+    private static void banana(double t) {
+        double run = clamp(t / 1.6), z = 7 - run * 6, kick = clamp((t - 1.6) * 5) * (1 - clamp((t - 2.1) * 3));
+        double step = t < 1.6 ? Math.sin(t * 16) : 0, hop = Math.abs(step) * 0.12, dance = t > 2.6 ? Math.abs(Math.sin(t * 7)) * 0.25 : 0;
+        double f = Math.max(0, t - 1.75);
+        if (f < 3) human(0, f * 6 - f * f * 2.2, -f * 7, 1, 1, -1);
+        for (int s = -1; s <= 1; s += 2) {
+            double reach = s > 0 ? kick * 0.8 : 0;
+            box(s * 0.2, reach * 0.6, z + s * step * 0.3 - reach, 0.12, 0.6, 0.12, 0x202020);
+            box(s * 0.2, reach * 0.6, z + s * step * 0.3 - reach - 0.12, 0.2, 0.12, 0.42, 0xE02828);
+            box(s * 0.55, 1.35 + hop + dance, z, 0.4, 0.09, 0.09, 0x202020);
+            box(s * 0.8, 1.35 + hop + dance + s * step * 0.2, z, 0.18, 0.2, 0.18, 0xF8F8F8);
+        }
+        for (int i = 0; i < 14; i++) {
+            double k = i / 13.0, w = 0.25 + Math.sin(k * 3.14) * 0.45, bend = Math.pow(k - 0.5, 2) * 1.4;
+            int c = i == 0 || i == 13 ? 0x5A3A10 : mix(0xF0C000, 0xFFF060, Math.sin(k * 3.14));
+            box(0, 0.55 + hop + dance + i * 0.15, z + bend - 0.15, w, 0.16, w * 0.85, c);
+        }
+        double face = z - 0.55 + 0.02, y = 1.75 + hop + dance;
+        for (int s = -1; s <= 1; s += 2) {
+            box(s * 0.13, y, face, 0.16, 0.2, 0.04, 0xFFFFFF);
+            box(s * 0.11, y + 0.04, face - 0.03, 0.07, 0.09, 0.02, 0x101010);
+        }
+        box(0, y - 0.25, face, 0.28, t > 1.9 ? 0.14 : 0.05, 0.04, 0x601010);
+        if (t > 2.3) word("EZ EZ", 3 + dance, 0xFFF040);
+        if (t > 3.5) word("EZ KILL", 3.55 + dance, 0xFF5050);
+        burst(1, t - 1.75, 25, 2, 0.1, 0xFFF040, 0xFFFFFF);
+    }
+
+    /** 10 weitere Animationen mit je 9 Varianten. */
+    private static void show(int f, Effect e, double t) {
+        int k = e.motion, c = e.color, c2 = e.color2;
+        double g = clamp(t / 1.2);
+        switch (f) {
+            case 0 -> { // Wolke regnet auf den Spieler
+                human(0, 0, 0, 1, 1, t > 2.5 ? c : -1);
+                for (int i = 0; i < 18; i++) box(rnd(i) * 2 - 1, 3.2 + rnd(i + 1) * 0.5, rnd(i + 2) * 1.4 - 0.7, 0.7 * g, 0.4 * g, 0.7 * g, mix(c2, 0xFFFFFF, rnd(i) * 0.5));
+                for (int i = 0; i < 20 + k * 4; i++) {
+                    double p = (t * (0.8 + k * 0.1) + rnd(i)) % 1, s = 0.05 + (k % 3) * 0.04;
+                    box(rnd(i + 3) * 1.6 - 0.8, 3.2 * (1 - p), rnd(i + 4) * 1.2 - 0.6, s, s * (1 + k % 2 * 3), s, c);
+                }
+            }
+            case 1 -> { // Stapel wächst auf dem Kopf
+                human(0, 0, 0, 1, 1, -1);
+                double sway = Math.sin(t * 3) * 0.02;
+                for (int i = 0; i < 6 + k; i++) {
+                    double in = clamp(t * 3 - i * 0.4);
+                    if (in > 0 && t < 4) box(sway * i * i, 1.92 + i * 0.26 + (1 - in) * 4, 0, 0.7 - (k % 3) * 0.1 - i % 2 * 0.15, 0.25, 0.7 - (k % 3) * 0.1, i % 2 == 0 ? c : c2);
+                }
+                burst(2.5, t - 4, 70, 2, 0.2, c, c2);
+            }
+            case 2 -> { // Versinken in einer Pfütze
+                double sink = clamp((t - 0.8) / 3) * 2.2, r = 0.6 + g * (1 + (k % 3) * 0.3);
+                for (int i = 0; i < 30; i++) box(Math.cos(i * 0.209) * r, 0, Math.sin(i * 0.209) * r, 0.3, 0.08 + Math.sin(t * 5 + i) * 0.03, 0.3, c);
+                box(0, 0, 0, r * 1.5, 0.05, r * 1.5, mix(c, 0, 0.3));
+                human(Math.sin(t * 9) * 0.05 * (k % 2), -sink, 0, 1, 1, -1);
+                for (int i = 0; i < 6 + k; i++) {
+                    double p = (t + rnd(i)) % 1, s = 0.2 * Math.sin(p * 3.14);
+                    box(rnd(i + 1) * r - r / 2, p * 0.5, rnd(i + 2) * r - r / 2, s, s, s, c2);
+                }
+            }
+            case 3 -> { // Verformen
+                double p = clamp((t - 0.5) / 2), back = clamp((t - 3.5) / 1), m = p * (1 - back);
+                double s = 1, sy = 1, y = 0, keep = yaw;
+                if (k % 3 == 0) sy = 1 + m * (1 + k * 0.2);
+                if (k % 3 == 1) s = 1 + m * (0.5 + k * 0.1);
+                if (k % 3 == 2) s = 1 - m * 0.8;
+                if (k >= 3) yaw += t * t * 60 * (k - 2);
+                if (k >= 6) y = m * 1.5;
+                human(0, y, 0, s, sy, -1);
+                yaw = keep;
+                for (int i = 0; i < 24; i++) box(Math.cos(i + t * 4) * 1.2, i * 0.1, Math.sin(i + t * 4) * 1.2, 0.09 * m, 0.09 * m, 0.09 * m, i % 2 == 0 ? c : c2);
+            }
+            case 4 -> { // tanzende Mini-Klone
+                int n = 3 + k % 5;
+                for (int i = 0; i < n; i++) {
+                    double a = i * 6.283 / n + t * (k % 2 == 0 ? 1 : -1.5), r = g * 1.6;
+                    double jump = Math.abs(Math.sin(t * (4 + k % 3) + i * (k > 4 ? 1 : 0))) * 0.5;
+                    human(Math.cos(a) * r, jump, Math.sin(a) * r, 0.45, 1, k > 6 ? c : -1);
+                }
+                if (t < 1) human(0, 0, 0, 1 - g, 1, -1);
+                burst(1, t - 0.8, 40, 2, 0.1, c, c2);
+            }
+            case 5 -> { // Ketten wickeln ein
+                human(0, t > 2.5 ? clamp(t - 2.5) * (k % 3) * 0.6 : 0, 0, 1, 1, -1);
+                for (int i = 0; i < Math.min(80, t * 40); i++) {
+                    double a = i * (0.35 + k * 0.02), h = i * 0.022, wide = i % 2;
+                    box(Math.cos(a) * 0.55, h, Math.sin(a) * 0.55, 0.09 + wide * 0.08, 0.08 + (1 - wide) * 0.08, 0.09 + wide * 0.08, i % 2 == 0 ? c : mix(c, 0, 0.35));
+                }
+                box(0, 1, 0.6, 0.3 * g, 0.3 * g, 0.12, c2);
+                burst(1, t - 4.2, 50, 2.5, 0.12, c);
+            }
+            case 6 -> { // Aufblasen und platzen
+                double blow = clamp(t / 3);
+                if (t < 3) {
+                    human(Math.sin(t * 30) * 0.04 * blow, blow * (k % 3) * 0.7, 0, 1 + blow * (0.4 + k * 0.05), 1, -1);
+                    for (int i = 0; i < 3 + k; i++) box(Math.cos(i * 2.4) * (0.8 + blow), 1 + rnd(i), Math.sin(i * 2.4) * (0.8 + blow), 0.1, 0.1, 0.1, c2);
+                }
+                burst(1.5, t - 3, 110, 3.5, 0.13, c, c2, 0xFFFFFF, skin(10, 12));
+                if (t > 3 && t < 4.5) word("BOOM", 2.6, c);
+            }
+            case 7 -> { // Kanonen schießen von allen Seiten
+                human(0, 0, 0, 1, 1, -1);
+                int n = 2 + k % 4;
+                for (int i = 0; i < n; i++) {
+                    double a = i * 6.283 / n, x = Math.cos(a) * 2.6, z = Math.sin(a) * 2.6, p = (t * 1.2 + i * 0.25) % 1;
+                    box(x, 0.3, z, 0.6, 0.6, 0.6, 0x34343C);
+                    box(x * 0.86, 0.75, z * 0.86, 0.35, 0.35, 0.35, 0x50505A);
+                    for (int s = -1; s <= 1; s += 2) box(x + s * 0.35 * Math.sin(a), 0, z - s * 0.35 * Math.cos(a), 0.2, 0.45, 0.2, 0x6A4420);
+                    if (t < 4) box(x * (1 - p), 0.9 + Math.sin(p * 3.14) * (k % 3) * 0.6, z * (1 - p), 0.22, 0.22, 0.22, i % 2 == 0 ? c : c2);
+                }
+                burst(1, (t - 0.8) % 1.2, 15, 1.5, 0.09, c, c2);
+            }
+            case 8 -> { // Karussell
+                double lift = clamp((t - 1) / 1.5) * 1.2, keep = yaw;
+                yaw += t * 90;
+                human(0, lift, 0, 1, 1, -1);
+                yaw = keep;
+                box(0, 0, 0, 2.8 * g, 0.15, 2.8 * g, c2);
+                box(0, 3.2 + lift, 0, 2.6 * g, 0.2, 2.6 * g, c);
+                for (int i = 0; i < 4 + k % 4; i++) {
+                    double a = i * 6.283 / (4 + k % 4) + t * (1.5 + k * 0.2), x = Math.cos(a) * 1.2, z = Math.sin(a) * 1.2;
+                    double y = 0.8 + Math.sin(t * 3 + i * 2) * 0.35;
+                    box(x, 0.15, z, 0.07, 3.05 + lift, 0.07, 0xF5C518);
+                    box(x, y, z, 0.35, 0.3, 0.5, i % 2 == 0 ? c : 0xFFFFFF);
+                    box(x, y + 0.3, z + 0.18, 0.22, 0.25, 0.22, i % 2 == 0 ? c : 0xFFFFFF);
+                }
+            }
+            default -> { // Musik und Memes
+                double beat = Math.abs(Math.sin(t * 7));
+                human(0, beat * 0.3, 0, 1, 1 - (1 - beat) * 0.1, -1);
+                for (int i = 0; i < 10; i++) {
+                    double x = -2.25 + i * 0.5, h = 0.2 + Math.abs(Math.sin(t * (5 + i % 3) + i * 1.7)) * 1.4 * g;
+                    box(x, 0, -1.2, 0.35, h, 0.35, mix(c, c2, i / 9.0));
+                }
+                for (int i = 0; i < 8; i++) {
+                    double p = (t * 0.6 + i / 8.0) % 1, x = Math.sin(i * 2.4 + t) * 1.3, z = Math.cos(i * 2.4) * 0.8, y = 0.8 + p * 2.2;
+                    box(x, y, z, 0.18, 0.14, 0.1, c);
+                    box(x + 0.07, y + 0.1, z, 0.04, 0.4, 0.04, c);
+                    box(x + 0.15, y + 0.42, z, 0.18, 0.07, 0.04, c2);
+                }
+                String[] words = {"OOOH", "OH NO", "GG", "GG EZ", "UIUIUI", "BOING", "BONK", "WOW", "HMMM"};
+                word(words[k], 2.7 + beat * 0.15, c);
+            }
+        }
     }
 
     private static void trex(double t) {

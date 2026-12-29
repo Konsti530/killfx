@@ -176,7 +176,10 @@ public class KillFx implements ClientModInitializer {
             Boolean said = verdict.remove(id);
             Long last = hits.remove(id);
             boolean mine = said != null ? said : last != null && ticks - last <= 100;
-            if (mine && play(client, id, selected)) Share.send(client.player.getUuid(), id, selected);
+            if (mine) {
+                Effect effect = Pool.next();
+                if (play(client, id, effect)) Share.send(client.player.getUuid(), id, effect);
+            }
         }
     }
 
