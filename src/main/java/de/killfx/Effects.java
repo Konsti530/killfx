@@ -47,6 +47,9 @@ public class Effects {
         };
         if (type == Effect.TOAST) own = "bonk";
         if (type == Effect.PLANE) own = "boom";
+        if (type == Effect.BLOBFISH) own = "splash";
+        if (type == Effect.COINFALL) own = "boom";
+        if (type == Effect.BANANARAIN) own = "boing";
         if (type == Effect.FART) own = "trombone";
         if (type == Effect.COLLAR) own = "chime";
         if (type == Effect.SANDWORM) own = "roar";
@@ -813,7 +816,8 @@ public class Effects {
             case CATBED -> catbed(t);
             case DOGBOWL -> dogbowl(t);
             default -> {
-                if (type.name().startsWith("MIX_")) {
+                if (type.ordinal() >= Effect.BLOBFISH.ordinal() && type.ordinal() <= Effect.BANANARAIN.ordinal()) story(type, t);
+                else if (type.name().startsWith("MIX_")) {
                     Effect[] mains = {Effect.TOAST, Effect.SANDWORM, Effect.BANANA, Effect.TREX, Effect.UFO, Effect.GOLD, Effect.FIST, Effect.SHARK, Effect.DRAGON, Effect.ANGEL,
                             Effect.SPORES, Effect.ROLLBALL, Effect.SUGAR, Effect.HORSE, Effect.BOXED, Effect.CAPTURE, Effect.KENNEL, Effect.LAUGH, Effect.PLANE, Effect.FART};
                     Effect[] auras = {Effect.X3_0, Effect.GOLDRAIN, Effect.CIRCLE_FIRE, Effect.CIRCLE_FROST, Effect.STARFALL, Effect.PETALS, Effect.TORNADO, Effect.CONFETTI, Effect.HEARTS};
@@ -1284,6 +1288,134 @@ public class Effects {
                         double a = i * 0.25 + t * (3 + k * 0.3) + b * 2.1, h = i * 0.05 * grow, r = 0.8 + (k > 5 ? Math.sin(i * 0.3 + t * 2) * 0.3 : 0);
                         box(Math.cos(a) * r, h + (k % 2) * Math.sin(a * 2) * 0.2, Math.sin(a) * r, 0.14, 0.06 + i * 0.002, 0.14, mix(c, c2, i / 50.0));
                     }
+            }
+        }
+    }
+
+    private static void story(Effect e, double t) {
+        switch (e) {
+            case BLOBFISH -> {
+                double out = clamp((t - 0.6) / 1.2), change = clamp((t - 2.2) / 1.2), go = clamp((t - 3.6) / 1.2);
+                for (int i = 0; i < 60; i++) box(rnd(i) * 2.4 - 1.2, 0.01 + Math.sin(t * 3 + i) * 0.02, -3 + rnd(i + 1) * 2.4 - 1.2, 0.45, 0.05, 0.45, i % 3 == 0 ? 0x60B8F0 : 0x2A78C8);
+                double z = -3 + out * 1.6 + go * 1.4, y = Math.sin(out * 3.14) * 2 + Math.sin(go * 3.14) * 3;
+                double w = 0.8 + change * 2, h = 0.6 + change * (go >= 1 ? 0.7 : 1);
+                int skin = mix(0x7890A0, 0xF0A8B0, change);
+                human(0, 0, 0, go >= 1 ? 1.4 : 1, go >= 1 ? 0.08 : 1, -1);
+                box(0, y, z, w, h * 0.6, w, skin);
+                box(0, y + h * 0.6, z, w * 0.8, h * 0.4, w * 0.8, skin);
+                if (change < 0.5) { box(0, y + h * 0.3, z - w * 0.7, 0.2, 0.5, 0.5, skin); box(0, y + h, z, 0.1, 0.25, 0.5, skin); }
+                for (int s = -1; s <= 1; s += 2) box(s * w * 0.25, y + h * 0.62, z + w * 0.42, w * 0.14, w * 0.14, 0.08, 0x101018);
+                box(0, y + h * 0.5 - change * 0.3, z + w * 0.5, w * 0.22, 0.12 + change * 0.4, w * 0.2 * change + 0.08, 0xE08890);
+                box(0, y + h * 0.2, z + w * 0.5, w * 0.55, 0.07, 0.05, 0x804048);
+                burst(0.3, t - 0.7, 40, 2, 0.12, 0x60B8F0, 0xFFFFFF);
+                burst(0.3, t - 4.8, 40, 2.5, 0.14, 0xF0A8B0, 0xC8B890);
+            }
+            case CRAB -> {
+                double walk = clamp(t / 1.5), lift = clamp((t - 1.8) / 1.2), close = clamp((t - 3.3) * 2);
+                double cx = 4 - walk * 2.4;
+                box(cx, 0.6, 0, 1.3, 0.8, 1.5, 0xE04820);
+                box(cx, 1.4, 0, 1, 0.25, 1.2, 0xF06030);
+                for (int s = -1; s <= 1; s += 2) {
+                    box(cx - 0.4, 1.6, s * 0.3, 0.09, 0.45, 0.09, 0xE04820);
+                    box(cx - 0.4, 2, s * 0.3, 0.22, 0.22, 0.22, 0x101010);
+                    for (int i = 0; i < 3; i++) box(cx - 0.3 + i * 0.4, 0, s * (1 + Math.sin(t * 9 + i) * 0.08), 0.14, 0.75, 0.14, 0xB83818);
+                    box(cx - 1, 0.9 + lift * 0.3, s * 0.8, 0.7, 0.3, 0.3, 0xE04820);
+                    box(cx - 1.45, 0.8 + lift * 0.3, s * 0.7, 0.4, 0.45, 0.45, 0xF06030);
+                }
+                box(-0.6, 0, 0, 1.7, 0.35, 1.7, 0xD89838);
+                box(-0.6, 0.35, 0, 1.85, 0.14, 1.85, 0x50B830);
+                box(-0.6, 0.49, 0, 1.6, 0.22, 1.6, 0x6A3818);
+                double bun = 3.6 - close * 2.6;
+                box(-0.6, bun, 0, 1.7, 0.4, 1.7, 0xE0A040);
+                box(-0.6, bun + 0.4, 0, 1.3, 0.2, 1.3, 0xE8AC48);
+                for (int i = 0; i < 20; i++) box(-1.2 + rnd(i) * 1.2, bun + 0.6, rnd(i + 1) * 1.2 - 0.6, 0.08, 0.04, 0.12, 0xFFF0C0);
+                human(-0.6 * lift, Math.sin(lift * 3.14) * 1.5 + lift * 0.45, 0, 1 - lift * 0.45, 1 - close * 0.6, -1);
+            }
+            case LLAMA -> {
+                double z = 3.4, hit = clamp((t - 3.5) * 2);
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sz = -1; sz <= 1; sz += 2) box(sx * 0.28, 0, z + sz * 0.45, 0.2, 0.9, 0.2, 0xD8C8A0);
+                box(0, 0.9, z + 0.1, 0.85, 0.7, 1.35, 0xF0E4C8);
+                box(0, 1.3, z - 0.5, 0.4, 1.2, 0.4, 0xF0E4C8);
+                box(0, 2.3, z - 0.75, 0.48, 0.45, 0.75, 0xE8D8B8);
+                for (int s = -1; s <= 1; s += 2) { box(s * 0.16, 2.75, z - 0.55, 0.12, 0.4, 0.12, 0xD8C8A0); box(s * 0.25, 2.55, z - 0.9, 0.04, 0.1, 0.1, 0x101010); }
+                box(0, 1, z + 0.1, 0.88, 0.3, 0.7, 0xB02838);
+                frame(new Vec3d(0, 0.2 * hit, -0.9 * hit), new Vec3d(0, 1 - hit, -hit));
+                human(0, 0, 0, 1, 1, -1);
+                ry = null;
+                for (int i = 0; i < 7; i++) {
+                    double p = t * 1.8 - i * 0.7;
+                    if (p > 0 && p < 1) box(Math.sin(i) * 0.15, 2.4 - p * 0.7 + Math.sin(p * 3.14) * 0.5, (z - 1.2) * (1 - p) + 0.2, 0.22, 0.2, 0.22, 0xD8F4FF);
+                    if (p >= 1) box(rnd(i) * 0.4 - 0.2, (0.9 + rnd(i + 1) * 0.9) * (1 - hit), 0.18 - hit, 0.2, 0.16, 0.06, 0xC8ECFF);
+                }
+                if (t > 1 && t < 3.5) word("PTUI", 3.4, 0xD8F4FF);
+            }
+            case FISHING -> {
+                double hook = clamp(t / 1.2), pull = clamp((t - 2) / 2);
+                double y = pull * 6, z = pull * 3.5, sway = Math.sin(t * 6) * 0.25 * pull;
+                human(sway, y, z, 1, 1, -1);
+                double hy = 6 - hook * 4.4 + y, hz = z - 0.22;
+                box(sway, hy, hz, 0.08, 0.3, 0.08, 0xB0B8C0);
+                box(sway + 0.1, hy, hz, 0.2, 0.07, 0.07, 0xB0B8C0);
+                for (int i = 0; i < 16; i++) {
+                    double k = i / 16.0;
+                    box(sway * (1 - k), hy + 0.3 + k * (8.5 - hy), hz + k * (5 - hz), 0.025, 0.3, 0.025, 0xF4F4F4);
+                }
+                for (int i = 0; i < 14; i++) box(0, 6 + i * 0.2, 5 + i * 0.14, 0.14, 0.22, 0.14, i < 4 ? 0x303038 : 0x9A6B38);
+                if (t > 1.3 && t < 3) word("ZAPPEL", 3 + y, 0xFFF0A0);
+            }
+            case WEBBED -> {
+                double wrap = clamp((t - 0.8) / 2.5), rise = clamp((t - 3.5) / 2) * 1.8;
+                human(0, rise, 0, 1, 1, -1);
+                for (int i = 0; i < 130 * wrap; i++) {
+                    double a = i * 0.57, h = i * 0.0155, r = 0.52 + rnd(i) * 0.05 - (h > 1.45 ? 0.14 : 0);
+                    box(Math.cos(a) * r, rise + h, Math.sin(a) * r * 0.65, 0.2, 0.05 + rnd(i + 1) * 0.05, 0.2, i % 5 == 0 ? 0xC8D0D8 : 0xF4F6F8);
+                }
+                double a = t * 4, x = Math.cos(a) * 0.9, sz = Math.sin(a) * 0.9, sy = wrap < 1 ? wrap * 1.8 : 2.4 + rise;
+                double sx = wrap < 1 ? x : 0, z = wrap < 1 ? sz : 0;
+                box(sx, sy, z, 0.55, 0.4, 0.55, 0x201828);
+                box(sx, sy + 0.12, z + 0.34, 0.3, 0.25, 0.25, 0x2C2036);
+                for (int s = -1; s <= 1; s += 2) {
+                    box(sx + s * 0.08, sy + 0.25, z + 0.47, 0.07, 0.07, 0.03, 0xFF2030);
+                    for (int l = 0; l < 4; l++) box(sx + s * 0.45, sy + 0.05 + Math.sin(t * 12 + l) * 0.06, z - 0.24 + l * 0.16, 0.45, 0.07, 0.07, 0x181020);
+                }
+                if (rise > 0) box(0, rise + 1.9, 0, 0.04, 6, 0.04, 0xFFFFFF);
+            }
+            case COINFALL -> {
+                double y = Math.max(0.3, 9 - t * t * 8.5), spin = t < 1.1 ? Math.cos(t * 9) : 1;
+                if (t < 1.1) {
+                    human(0, 0, 0, 1, Math.max(0.3, Math.min(1, y / 1.9)), -1);
+                    for (int i = -6; i <= 6; i++)
+                        for (int j = -6; j <= 6; j++) {
+                            int d = i * i + j * j;
+                            if (d > 38) continue;
+                            boolean rim = d > 26, sign = (i == 0 && Math.abs(j) < 5) || (Math.abs(j) == 3 && Math.abs(i) < 3);
+                            box(i * 0.19 * spin, y + 1.2 + j * 0.19, 0, 0.19, 0.19, rim ? 0.4 : 0.3, rim ? 0xC89010 : sign ? 0xFFF0A0 : 0xF5C518);
+                        }
+                }
+                burst(1, t - 1.1, 70, 4, 0.2, skin(10, 12), skin(22, 24), skin(6, 24), 0xFF7A18);
+                burst(1.5, t - 1.1, 60, 3, 0.14, 0xF5C518, 0xFFF0A0, 0xC89010);
+                if (t > 1.1 && t < 2.5) word("BOOM", 3, 0xFFC400);
+            }
+            default -> { // Bananenflut
+                double pile = clamp((t - 0.8) / 3);
+                human(0, 0, 0, 1, 1, -1);
+                double hop = Math.abs(Math.sin(t * 9)) * 0.1;
+                for (int i = 0; i < 11; i++) box(Math.pow(i / 10.0 - 0.5, 2) * 1.4 + 2.4, 0.3 + hop + i * 0.17, 0, 0.55 - Math.abs(i - 5) * 0.05, 0.18, 0.5, i == 0 || i == 10 ? 0x5A3A10 : 0xFFE030);
+                for (int s = -1; s <= 1; s += 2) {
+                    box(2.4 + s * 0.12, 1.55 + hop, 0.27, 0.14, 0.18, 0.04, 0xFFFFFF);
+                    box(2.4 + s * 0.12, 1.57 + hop, 0.3, 0.06, 0.08, 0.02, 0x101010);
+                    box(2.4 + s * 0.2, 0, 0, 0.1, 0.35, 0.1, 0x202020);
+                }
+                for (int i = 0; i < 110; i++) {
+                    double start = i * 0.028, p = clamp((t - start) * 1.3), a = rnd(i) * 6.283, r = rnd(i + 1) * (1.5 - (i / 110.0));
+                    if (t < start) continue;
+                    double tx = Math.cos(a) * r, tz = Math.sin(a) * r, ty = (i / 110.0) * 1.9 * (1 - r / 2);
+                    double x = 2.2 + (tx - 2.2) * p, by = 1.4 + (ty - 1.4) * p + Math.sin(p * 3.14) * 2.2, z = tz * p;
+                    box(x, by, z, 0.34, 0.11, 0.13, i % 2 == 0 ? 0xFFE030 : 0xF0C810);
+                    box(x + 0.19, by + 0.06, z, 0.09, 0.09, 0.09, 0x6A4A10);
+                }
+                if (pile > 0.8) word("BANANA", 3, 0xFFE030);
             }
         }
     }

@@ -15,11 +15,14 @@ public class SettingsScreen extends Screen {
     @Override
     protected void init() {
         for (int i = 0; i < Config.KEYS.length; i++) {
-            int which = i, y = 36 + i * 26;
+            int which = i, y = 30 + i * 24;
             button("−", width / 2 + 20, y, 24, () -> { Config.change(which, -1); clearAndInit(); });
             button("+", width / 2 + 100, y, 24, () -> { Config.change(which, 1); clearAndInit(); });
         }
-        button("Zurück", width / 2 - 75, height - 30, 150, () -> client.setScreen(new EffectScreen()));
+        button("§cEinstellungen zurücksetzen", width / 2 - 155, height - 54, 150, () -> { Config.reset(); clearAndInit(); });
+        button("§cZeiten zurücksetzen", width / 2 + 5, height - 54, 150, Times::resetAll);
+        button("Geänderte Zeiten", width / 2 - 155, height - 30, 150, () -> client.setScreen(new DurationScreen()));
+        button("Zurück", width / 2 + 5, height - 30, 150, () -> client.setScreen(new EffectScreen()));
     }
 
     @Override
@@ -28,7 +31,7 @@ public class SettingsScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 14, 0xFFFFFFFF);
         for (int i = 0; i < Config.KEYS.length; i++) {
-            int y = 42 + i * 26;
+            int y = 36 + i * 24;
             context.drawTextWithShadow(textRenderer, Config.LABELS[i], width / 2 - 140, y, 0xFFFFFFFF);
             context.drawCenteredTextWithShadow(textRenderer, "§e" + Config.get(i), width / 2 + 72, y, 0xFFFFFFFF);
         }

@@ -33,6 +33,7 @@ public class Pool {
         if (mode == 0 || (mode == 2 && CHOSEN.isEmpty())) return KillFx.selected;
         List<Effect> from = new ArrayList<>(mode == 2 ? CHOSEN : Arrays.asList(Effect.values()));
         from.remove(Effect.NONE);
+        if (mode == 1) from.removeIf(e -> e.secret() != null);
         return from.get(R.nextInt(from.size()));
     }
 }

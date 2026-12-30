@@ -25,6 +25,11 @@ public class Config {
         catch (NumberFormatException e) { return DEFAULTS[i]; }
     }
 
+    public static void reset() {
+        P.clear();
+        try { Files.deleteIfExists(FILE); } catch (IOException ignored) {}
+    }
+
     public static void change(int i, int dir) {
         int pos = 0;
         while (pos < STEPS[i].length - 1 && STEPS[i][pos] < get(i)) pos++;

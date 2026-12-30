@@ -18,7 +18,21 @@ public class Times {
 
     public static int get(Effect e) {
         try { return Integer.parseInt(P.getProperty(e.name())); }
-        catch (NumberFormatException x) { return e.isStatue() || e == Effect.GRAVE || e == Effect.CAGE ? 30 : 8; }
+        catch (NumberFormatException x) { return standard(e); }
+    }
+
+    public static int standard(Effect e) { return e.isStatue() || e == Effect.GRAVE || e == Effect.CAGE ? 30 : 8; }
+
+    public static java.util.List<Effect> changed() {
+        return java.util.Arrays.stream(Effect.values()).filter(e -> get(e) != standard(e)).toList();
+    }
+
+    public static void reset(Effect e) { P.remove(e.name()); save(); }
+
+    public static void resetAll() { P.clear(); save(); }
+
+    private static void save() {
+        try (Writer w = Files.newBufferedWriter(FILE)) { P.store(w, "Kill Effects"); } catch (IOException ignored) {}
     }
 
     public static void change(Effect e, int dir) {

@@ -27,6 +27,8 @@ public class EffectScreen extends Screen {
         if (ANIMALS.contains(" " + e.name() + " ")) return 1;
         if (ACTION.contains(" " + e.name() + " ")) return 2;
         if (e.name().startsWith("MIX_")) return 32;
+        if (e == Effect.BLOBFISH || e == Effect.CRAB || e == Effect.LLAMA || e == Effect.FISHING || e == Effect.WEBBED) return 1;
+        if (e == Effect.COINFALL || e == Effect.BANANARAIN) return 8;
         if ((e.ordinal() >= Effect.SPORES.ordinal() && e.ordinal() <= Effect.COLLAR.ordinal())) return 8;
         if (e == Effect.TRASH || e == Effect.CARPET || e == Effect.LITTER || e == Effect.GOODBOY) return 8;
         if (e == Effect.TOAST || e == Effect.SANDWORM || e == Effect.BANANA) return 8;
@@ -44,6 +46,9 @@ public class EffectScreen extends Screen {
         String q = query.toLowerCase(Locale.ROOT).trim();
         return Arrays.stream(Effect.values()).filter(e -> {
             if (onlyFavorites && !Favorites.SET.contains(e)) return false;
+            // Secrets nur mit dem ganzen Suchwort (oder wenn schon als Favorit gemerkt)
+            if (query.equals("SECRET") || query.equals("Banana_Konsti530")) return query.equals(e.secret());
+            if (e.secret() != null && !(onlyFavorites && q.isEmpty())) return false;
             if (!q.isEmpty()) return e.label.toLowerCase(Locale.ROOT).contains(q); // Suche über alle Kategorien
             return onlyFavorites || tab == 0 || e == Effect.NONE || group(e) == tab;
         }).toList();
